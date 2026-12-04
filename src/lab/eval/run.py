@@ -455,6 +455,9 @@ def run_eval(conn, config: dict[str, Any], include_disputed: bool = False,
         # it to a single model's work; eval_runs rows are independent, so a
         # partial run leaves a coherent prefix.
         conn.commit()
+        from lab.jobs import _log_phase
+
+        _log_phase("eval", f"model {model_id}")
         for venue, categories in venue_categories.items():
             nc_ids = nc_ids_by_venue.get(venue)
             for category in categories:

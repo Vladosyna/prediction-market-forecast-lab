@@ -17,6 +17,25 @@ from lab.store.snapshots import SnapshotStore
 log = logging.getLogger(__name__)
 
 
+def _log_phase(job: str, phase: str) -> None:
+    """One line per phase of the nightly children with the process's memory
+    (2026-12-04). From ~11-05 the forecast and eval children were OOM-killed
+    at lab-run's cap for weeks and the log could not say where: a kill leaves
+    no traceback, only the last phase line before it. Linux /proc only; a
+    no-op elsewhere."""
+    mem: dict[str, int] = {}
+    try:
+        with open("/proc/self/status", encoding="ascii") as f:
+            for line in f:
+                key, _, rest = line.partition(":")
+                if key in ("VmRSS", "VmHWM", "VmSwap"):
+                    mem[key] = int(rest.split()[0]) // 1024
+    except OSError:
+        return
+    log.info(f"{job}: phase {phase}", extra={"ctx": {"phase": phase, **{
+        k.lower() + "_mb": v for k, v in mem.items()}}})
+
+
 def run_forecast_job(config: dict[str, Any]) -> dict[str, Any]:
     """Full forecast pass: base models + M6 coherence + M7 cross-venue + M4 ensemble."""
     from lab.forecast import build_default_models, eligible_market_states, run_forecasts
@@ -36,20 +55,26 @@ def run_forecast_job(config: dict[str, Any]) -> dict[str, Any]:
         # window to prices the base pass had already frozen, which emptied M4
         # entirely on any day the collector landed no snapshot round in the
         # gap. See run_forecasts' docstring for the measured damage.
+        _log_phase("forecast", "eligibility")
         states = eligible_market_states(conn, store, config)
         ts = now_utc().isoformat(timespec="seconds")
+        _log_phase("forecast", "base_models")
         counts = run_forecasts(conn, store, build_default_models(conn, config, store), config,
                                states=states, ts=ts)
+        _log_phase("forecast", "m6")
         findings = asyncio.run(scan_universe(conn, store, config))
         counts["m6_written"] = write_m6_forecasts(conn, store, findings, config)
+        _log_phase("forecast", "m7")
         m7_results = asyncio.run(scan_confirmed_pairs(conn, store, config))
         counts["m7_written"] = write_m7_forecasts(conn, store, m7_results, config)
+        _log_phase("forecast", "m4")
         m4 = M4Ensemble(conn, load_active_artifact(config, "m4_weights"),
                         load_active_artifact(config, "m4_extremization"),
                         pool_date=ts[:10])
         counts["m4_written"] = run_forecasts(conn, store, [m4], config,
                                              states=states, ts=ts)["written"]
 
+        _log_phase("forecast", "done")
         # Coverage watchdog, after both passes so the day is complete. Logged
         # at ERROR on purpose: every defect the 2026-08 audit week turned up
         # was silent and cost resolved clusters the primary hypothesis depends
@@ -92,10 +117,15 @@ def run_eval_job(config: dict[str, Any]) -> list[dict[str, Any]]:
     conn = db.connect(config["storage"]["db_path"])
     store = SnapshotStore(config["storage"]["snapshots_dir"])
     try:
+        _log_phase("eval", "run_eval")
         summaries = run_eval(conn, config)
+        _log_phase("eval", "wealth")
         wealth_summary = update_wealth_ledger(conn, config)
+        _log_phase("eval", "mwu")
         mwu_summary = update_mwu_challenger(conn, config)
+        _log_phase("eval", "clv")
         clv_trust = update_clv_trust_flag(conn, config, store)
+        _log_phase("eval", "done")
     finally:
         conn.close()
     log.info("eval job complete", extra={"ctx": {"models": len(summaries), "wealth": wealth_summary,
