@@ -302,14 +302,58 @@ def test_estimate_rho_bar_m7_projects_columns_instead_of_reading_order_books(con
 
 
 def test_price_moves_24h_projects_columns_too():
-    """Same defect class, and this one runs nightly inside the collector's own
-    cgroup."""
+    """Same defect class, and this one runs nightly inside the forecast child.
+    From 2026-12-04 it never materialises the window at all: two
+    one-row-per-market reductions, projected to three columns."""
     import inspect
 
     from lab import forecast as fc
 
     src = inspect.getsource(fc.price_moves_24h)
-    assert "read_range(dates, columns=" in src, "unprojected snapshot read is back"
+    assert "read_range(" not in src, "the three-day frame is back"
+    assert src.count("latest_per_market(dates, columns=cols") == 2
+
+
+def test_price_moves_24h_matches_the_whole_window_computation(tmp_path, monkeypatch):
+    """The reduction is a memory change only: against the previous
+    implementation (the whole window sorted and walked per market), every
+    market gets the same move, including ones with no row before the cutoff."""
+    import random
+    from datetime import datetime, timedelta, timezone
+
+    import polars as pl
+
+    from lab import forecast as fc
+    from lab.store.snapshots import SnapshotStore
+
+    now = datetime(2026, 12, 4, 2, 0, 7, tzinfo=timezone.utc)
+    monkeypatch.setattr(fc, "now_utc", lambda: now)
+    rng = random.Random(3)
+    store = SnapshotStore(tmp_path / "snapshots")
+    start = now - timedelta(days=2, hours=1)
+    t = start
+    while t <= now:
+        batch = [{"ts": t.isoformat(timespec="seconds"), "condition_id": f"c{i}",
+                  "token_id_yes": "x", "mid": round(rng.random(), 4)}
+                 for i in range(40) if rng.random() < (0.9 if i < 30 else 0.02)]
+        store.append(batch)
+        t += timedelta(minutes=rng.choice([5, 20, 55]))
+    # A market first seen after the cutoff: no move for it either way.
+    store.append([{"ts": (now - timedelta(hours=1)).isoformat(timespec="seconds"),
+                   "condition_id": "late", "token_id_yes": "x", "mid": 0.5}])
+
+    dates = [(now - timedelta(days=d)).strftime("%Y-%m-%d") for d in range(3)]
+    df = store.read_range(dates, columns=["ts", "condition_id", "mid"])
+    cutoff = (now - timedelta(hours=24)).isoformat(timespec="seconds")
+    expected = {}
+    for cid, group in df.sort("ts").group_by("condition_id"):
+        past = group.filter(pl.col("ts") <= cutoff)
+        if not past.is_empty():
+            expected[cid[0]] = group["mid"][-1] - past["mid"][-1]
+
+    got = fc.price_moves_24h(store, {})
+    assert got == expected
+    assert len(got) >= 30 and "late" not in got
 
 
 def test_streamed_pairwise_correlation_matches_numpy(tmp_path):

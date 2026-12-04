@@ -212,14 +212,16 @@ class SnapshotStore:
         return pl.DataFrame(schema=schema)
 
     @staticmethod
-    def _read_file(p: Path, columns: list[str] | None,
-                   wanted: list[str] | None) -> pl.DataFrame | None:
+    def _read_file(p: Path, columns: list[str] | None, wanted: list[str] | None,
+                   until_ts: str | None = None) -> pl.DataFrame | None:
         """One parquet file, projected and filtered at read time; None if unreadable."""
         try:
-            if columns is None and wanted is None:
+            if columns is None and wanted is None and until_ts is None:
                 return pl.read_parquet(p)
             lf = pl.scan_parquet(p)
             available = set(lf.collect_schema().names())
+            if until_ts is not None:
+                lf = lf.filter(pl.col("ts") <= until_ts)
             if columns is not None:
                 lf = lf.select([c for c in columns if c in available])
             if wanted is not None:
@@ -238,7 +240,8 @@ class SnapshotStore:
             return None
 
     def latest_per_market(self, dates: list[str], columns: list[str] | None = None,
-                          condition_ids: Iterable[str] | None = None) -> pl.DataFrame:
+                          condition_ids: Iterable[str] | None = None,
+                          until_ts: str | None = None) -> pl.DataFrame:
         """Most recent snapshot row per condition_id across `dates`.
 
         Reduced one file at a time rather than over a single concatenated frame:
@@ -248,6 +251,8 @@ class SnapshotStore:
         Defaults to `LATEST_PER_MARKET_COLUMNS` -- see there for why the
         order-book blobs are excluded. `condition_ids` filters inside the scan,
         for callers that need a handful of markets rather than all of them.
+        `until_ts` keeps only rows with `ts <= until_ts` (ISO strings compare
+        chronologically): the latest row per market as of that moment.
         """
         cols = columns if columns is not None else LATEST_PER_MARKET_COLUMNS
         wanted = list(dict.fromkeys(condition_ids)) if condition_ids is not None else None
@@ -261,7 +266,7 @@ class SnapshotStore:
         acc: pl.DataFrame | None = None
         for date in dates:
             for p in self.partition_files(date):
-                df = self._read_file(p, cols, wanted)
+                df = self._read_file(p, cols, wanted, until_ts)
                 if df is None or df.is_empty():
                     continue
                 if acc is not None:

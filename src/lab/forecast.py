@@ -348,20 +348,23 @@ def price_moves_24h(store: SnapshotStore, config: dict[str, Any]) -> dict[str, f
     """|mid now - mid ~24h ago| per market, from snapshot history."""
     now = now_utc()
     dates = [utc_date_str(now - timedelta(days=d)) for d in range(3)]
-    # Same projection point as estimate_rho_bar_m7: only these three columns are
-    # read below, and an unprojected read drags the order-book JSON blobs in
-    # with them -- here inside the collector's own cgroup, every night.
-    df = store.read_range(dates, columns=["ts", "condition_id", "mid"])
-    if df.is_empty():
-        return {}
-    moves: dict[str, float] = {}
     cutoff = (now - timedelta(hours=24)).isoformat(timespec="seconds")
-    for cid, group in df.sort("ts").group_by("condition_id"):
-        past = group.filter(group["ts"] <= cutoff)
-        if past.is_empty():
-            continue
-        moves[cid[0]] = group["mid"][-1] - past["mid"][-1]
-    return moves
+    # Two one-row-per-market reductions, file by file (2026-12-04), not one
+    # frame of three days. That frame was every snapshot row since the day
+    # before yesterday -- ~3M rows a day by November, string ids included --
+    # sorted and walked group by group in Python, twice a night (the base pass
+    # and the M4 pass). It is what pushed the nightly forecast child past the
+    # 1.4G cap from ~11-05: twelve days with no forecasts at all, the rest of
+    # the month at ~70% of Kalshi. Same answer: the newest mid minus the
+    # newest mid at or before `cutoff`, for every market that has one.
+    cols = ["ts", "condition_id", "mid"]
+    latest = store.latest_per_market(dates, columns=cols)
+    past = store.latest_per_market(dates, columns=cols, until_ts=cutoff)
+    if latest.is_empty() or past.is_empty():
+        return {}
+    now_mid = dict(zip(latest["condition_id"].to_list(), latest["mid"].to_list()))
+    return {cid: now_mid[cid] - mid
+            for cid, mid in zip(past["condition_id"].to_list(), past["mid"].to_list())}
 
 
 # Rows per write transaction in run_forecasts. Small enough that the lock is
