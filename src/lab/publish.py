@@ -69,12 +69,37 @@ def sync_model_artifacts(results_dir: Path, models_dir: Path) -> None:
 
 
 def sync_export(results_dir: Path, conn: sqlite3.Connection) -> None:
+    """`lab export` into the mirror, gzipped and streamed (2026-12-04).
+
+    Plain JSONL until then, built as one list of lines inside the
+    orchestrator. It crossed GitHub's 100MB per-file limit on 2026-11-26, the
+    pre-receive hook refused every push from then on (22 nightly commits held
+    locally, the backup alarm up), and from 11-28 the `git` process packing it
+    was itself OOM-killed in the collector's cgroup. Same rows, same order;
+    mtime=0 so an unchanged export is byte-identical and commits nothing. The
+    old plain file is removed so `git add -A` records the switch.
+    """
+    import gzip
+    import io
+
     from lab.export import export_jsonl
 
-    out_path = results_dir / "exports" / "latest_forecasts.jsonl"
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    lines = list(export_jsonl(conn))
-    out_path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+    out_dir = results_dir / "exports"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / "latest_forecasts.jsonl.gz"
+    tmp_path = out_path.with_name(out_path.name + ".tmp")
+    try:
+        with open(tmp_path, "wb") as raw:
+            with gzip.GzipFile(filename=out_path.name[:-3], mode="wb", fileobj=raw,
+                               compresslevel=6, mtime=0) as gz:
+                with io.TextIOWrapper(gz, encoding="utf-8", newline="\n") as text:
+                    for line in export_jsonl(conn):
+                        text.write(line + "\n")
+        tmp_path.replace(out_path)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
+    (out_dir / "latest_forecasts.jsonl").unlink(missing_ok=True)
 
 
 def sync_db(results_dir: Path, db_path: Path) -> None:

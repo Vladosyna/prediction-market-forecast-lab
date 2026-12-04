@@ -744,3 +744,33 @@ def test_a_refused_push_raises_the_backup_alarm_and_a_good_push_clears_it(config
     conn = db.connect(config["storage"]["db_path"])
     assert "backup" not in active_alarms(conn)
     conn.close()
+
+
+def test_export_is_streamed_gzip_and_replaces_the_plain_file(tmp_path):
+    """The plain export crossed GitHub's 100MB per-file limit on 2026-11-26 and
+    blocked every push. It now goes to the mirror gzipped, with the same lines
+    as `lab export`, byte-identical when nothing changed."""
+    import gzip
+
+    from lab.export import export_jsonl
+    from lab.publish import sync_export
+
+    conn = db.connect(tmp_path / "lab.db")
+    conn.execute("INSERT INTO markets (condition_id, question, category, tier, active, closed)"
+                 " VALUES ('0xa','q','politics','liquid',1,0)")
+    db.append_forecast(conn, {"ts": "2026-12-01T02:00:00+00:00", "condition_id": "0xa",
+                              "model_id": "m0_market", "p_yes": 0.4, "p_market_at_ts": 0.4})
+    conn.commit()
+    results = tmp_path / "results"
+    (results / "exports").mkdir(parents=True)
+    (results / "exports" / "latest_forecasts.jsonl").write_text("stale\n", encoding="utf-8")
+
+    sync_export(results, conn)
+    gz = results / "exports" / "latest_forecasts.jsonl.gz"
+    first = gz.read_bytes()
+    assert gzip.decompress(first).decode("utf-8").splitlines() == list(export_jsonl(conn))
+    assert not (results / "exports" / "latest_forecasts.jsonl").exists()
+    assert sorted(p.name for p in (results / "exports").iterdir()) == ["latest_forecasts.jsonl.gz"]
+    sync_export(results, conn)
+    assert gz.read_bytes() == first
+    conn.close()
