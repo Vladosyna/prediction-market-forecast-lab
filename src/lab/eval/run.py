@@ -10,8 +10,10 @@ classical bootstrap CI and persisted as secondary columns.
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
+from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Any, Callable
 
@@ -110,6 +112,47 @@ def challenger_registered_ts(conn, model_id: str) -> str | None:
     return row["ts"] if row is not None else None
 
 
+# Fields whose value is the same on every row of one market (or one event),
+# so a market's rows can share a single object instead of one copy each.
+_SHARED_FIELDS = frozenset({
+    "condition_id", "resolved_ts", "venue_resolved_ts", "venue", "category",
+    "event_id", "tier", "end_date_iso", "entry_ts",
+})
+
+
+@functools.lru_cache(maxsize=None)
+def _resolved_row_type(names: tuple[str, ...]) -> type:
+    """A read-only Mapping with one slot per column (2026-12-04).
+
+    `resolved_forecast_rows` returned one dict per row. By December one
+    model's resolved Kalshi rows were ~294k, and the "ALL categories" cell
+    alone held them as 22-key dicts -- ~1.2KB of dict per row before its
+    values -- which is what OOM-killed the nightly eval child from 11-22.
+    Every consumer reads `row[key]` or `row.get(key)`, both kept, and none
+    mutates a row; a slotted row with shared values is ~3.6x smaller
+    (measured on 300k synthetic rows: 345MB -> 96MB). Equality with a dict of
+    the same items still holds (Mapping.__eq__)."""
+    def __init__(self, vals):
+        for k, v in zip(names, vals):
+            object.__setattr__(self, k, v)
+
+    def __getitem__(self, key):
+        try:
+            return getattr(self, key)
+        except (AttributeError, TypeError):
+            raise KeyError(key) from None
+
+    def __setattr__(self, key, value):
+        raise TypeError("resolved rows are read-only")
+
+    return type("ResolvedRow", (Mapping,), {
+        "__slots__": names, "__init__": __init__, "__getitem__": __getitem__,
+        "__iter__": lambda self: iter(names), "__len__": lambda self: len(names),
+        "__setattr__": __setattr__,
+        "__repr__": lambda self: f"ResolvedRow({dict(self.items())!r})",
+    })
+
+
 def resolved_forecast_rows(
     conn, model_id: str, window_days: int | None,
     venue: str | None = None, category: str | None = None,
@@ -195,7 +238,20 @@ def resolved_forecast_rows(
     if registered_ts is not None:
         query += " AND f.ts >= ?"
         params.append(registered_ts)
-    rows = [dict(r) for r in conn.execute(query, params)]
+    cur = conn.execute(query, params)
+    names = tuple(d[0] for d in cur.description)
+    row_type = _resolved_row_type(names)
+    # Values repeated across a market's rows share one object (2026-12-04).
+    shared = [i for i, n in enumerate(names) if n in _SHARED_FIELDS]
+    cache: dict[Any, Any] = {}
+    rows = []
+    for r in cur:
+        vals = list(r)
+        for i in shared:
+            v = vals[i]
+            if v is not None:
+                vals[i] = cache.setdefault(v, v)
+        rows.append(row_type(vals))
     if null_control_ids is not None:
         if invert_null_control:
             rows = [r for r in rows if r["condition_id"] in null_control_ids]

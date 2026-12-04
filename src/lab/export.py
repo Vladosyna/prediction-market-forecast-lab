@@ -112,8 +112,9 @@ def export_paper_rows(conn) -> Iterator[dict]:
     for model_id in model_ids:
         projected = []
         for row in resolved_forecast_rows(conn, model_id, None):
-            row["model_id"] = model_id
-            projected.append({k: row[k] for k in EXPORT_PAPER_FIELDS})
+            # Rows are read-only from 2026-12-04; model_id is set on the copy.
+            projected.append({k: (model_id if k == "model_id" else row[k])
+                              for k in EXPORT_PAPER_FIELDS})
         projected.sort(key=canonical_row)
         yield from projected
 
