@@ -459,6 +459,54 @@ class AnalyticsContext:
 NO_CATCH_UP = frozenset({"report"})
 
 
+# Last success of the forecast step alone, apart from the forecast+eval bundle.
+FORECAST_STEP = "forecast_step"
+# Hours without a complete forecast+eval bundle before the data-health alarm.
+NIGHTLY_ALARM_HOURS = 30
+
+
+def _step_succeeded_today(config: dict[str, Any], name: str) -> bool:
+    """True when `name` last succeeded on the current UTC day."""
+    from lab.schedule_state import last_run_age_seconds
+    from lab.util import now_utc
+
+    age = last_run_age_seconds(config, name)
+    if age is None:
+        return False
+    now = now_utc()
+    return (now - timedelta(seconds=age)).date() == now.date()
+
+
+def _update_nightly_alarm(config: dict[str, Any]) -> str | None:
+    """Raise the `nightly` alarm while no forecast+eval bundle has completed
+    for NIGHTLY_ALARM_HOURS, clear it otherwise; returns the reason (2026-12-04).
+
+    The coverage watchdog runs at the END of the forecast step, so a step that
+    is killed before its end can never raise it: twelve days in November with
+    no forecasts at all, and 47 days without a complete bundle, raised no
+    alarm. This check runs in the orchestrator every hour, before the
+    catch-up, and only reads when the bundle last succeeded."""
+    from lab.heartbeat import set_alarm
+    from lab.schedule_state import last_run_age_seconds
+
+    hours = config.get("schedule", {}).get("control", {}).get(
+        "nightly_alarm_hours", NIGHTLY_ALARM_HOURS)
+    age = last_run_age_seconds(config, "forecast")
+    reason = None
+    if age is None:
+        reason = "no complete forecast+eval bundle recorded"
+    elif age > hours * 3600:
+        reason = (f"no complete forecast+eval bundle for {age / 3600:.0f}h "
+                  f"(alarm at {hours}h)")
+    conn = db.connect(config["storage"]["db_path"])
+    try:
+        set_alarm(conn, "nightly", reason)
+        conn.commit()
+    finally:
+        conn.close()
+    return reason
+
+
 def _control_max_ages(config: dict[str, Any]) -> dict[str, float]:
     control = config.get("schedule", {}).get("control", {})
     return {
@@ -629,7 +677,21 @@ def _build_analytics_services(config: dict[str, Any]) -> dict[str, Callable[[], 
             # sit under eval's, and an OOM kill lands on the child. It still
             # shares this cgroup's MemoryMax -- headroom, not a separate budget
             # (learn needed its own unit for that).
-            await _run_lab_command_out_of_process("forecast")
+            #
+            # Forecast once per UTC day, then eval until it succeeds
+            # (2026-12-04). The bundle used to count as done only when BOTH
+            # steps succeeded, so when eval failed every hourly catch-up re-ran
+            # forecast first -- 1-1.5 h of the one CPU, then eval again, then
+            # the same OOM kill: up to 12 kills a day from 11-17, and from
+            # 10-19 to 12-04 not one bundle completed. A forecast step that
+            # already succeeded today is now skipped; one that failed, or a
+            # new UTC day, runs as before. See PAP 9.48 for what this changes
+            # in the rows a catch-up writes.
+            if await asyncio.to_thread(_step_succeeded_today, config, FORECAST_STEP):
+                log.info("forecast step already succeeded today -- running eval only")
+            else:
+                await _run_lab_command_out_of_process("forecast")
+                await asyncio.to_thread(record_job_run, config, FORECAST_STEP)
             await _run_lab_command_out_of_process("eval")
 
         async def tail() -> None:
@@ -818,6 +880,11 @@ def _register_health_check(
         if is_paused(config):
             return
         guard = await asyncio.to_thread(_enforce_instance_guard, config, "orchestrator")
+        # Before the catch-up, which can run for hours (see _update_nightly_alarm).
+        try:
+            await asyncio.to_thread(_update_nightly_alarm, config)
+        except Exception:
+            log.exception("health-check: nightly alarm update failed")
         restarted = await _run_overdue_services(config, actx)
         collector_recovered = await _check_collector_liveness(config, ctx)
         log.info("health-check complete",

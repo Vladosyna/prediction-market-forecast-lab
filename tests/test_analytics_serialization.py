@@ -142,3 +142,62 @@ def test_pause_file_still_short_circuits_before_the_mutex(config, monkeypatch, t
 
     asyncio.run(services["shadow"]())
     assert state["order"] == [], "PAUSE did not stop the service from running"
+
+
+def test_failed_eval_retries_eval_only_once_forecast_succeeded_today(config, monkeypatch):
+    """2026-12-04: when eval failed, every hourly catch-up re-ran forecast
+    first (1-1.5 h each) and then hit the same eval OOM -- up to 12 kills a
+    day. Forecast now runs once per UTC day; a retry runs eval alone."""
+    from lab.collect import runner as runner_mod
+    from lab.schedule_state import record_job_run as real_record
+
+    calls: list[str] = []
+    fail_eval = {"on": True}
+
+    async def _fake(*args):
+        calls.append(args[0])
+        if args[0] == "eval" and fail_eval["on"]:
+            raise RuntimeError("lab eval exited -9")
+
+    monkeypatch.setattr(runner_mod, "_run_lab_command_out_of_process", _fake)
+    monkeypatch.setattr("lab.schedule_state.record_job_run", real_record)
+    from lab import jobs as analytics
+    monkeypatch.setattr(analytics, "run_publish_job", lambda *a, **k: {})
+    monkeypatch.setattr(analytics, "run_ledger_commitment_job", lambda *a, **k: {})
+    services = _build_analytics_services(config)
+
+    asyncio.run(services["forecast"]())          # forecast ok, eval killed
+    asyncio.run(services["forecast"]())          # the catch-up: eval only
+    fail_eval["on"] = False
+    asyncio.run(services["forecast"]())          # eval finally succeeds
+    assert calls == ["forecast", "eval", "eval", "eval"]
+
+    from lab.schedule_state import last_run_age_seconds
+    assert last_run_age_seconds(config, "forecast") is not None   # bundle recorded
+
+
+def test_nightly_alarm_raised_without_a_complete_bundle_and_cleared_after(config):
+    """The coverage watchdog lives at the end of the forecast step, so a step
+    killed earlier never raised it: 12 days without forecasts and 47 without a
+    complete bundle went unalarmed. The orchestrator's hourly check now does."""
+    from datetime import timedelta
+
+    from lab.collect.runner import _update_nightly_alarm
+    from lab.heartbeat import active_alarms
+    from lab.schedule_state import _meta_key
+    from lab.store import db
+    from lab.util import now_utc
+
+    assert "no complete" in _update_nightly_alarm(config)          # never run
+    conn = db.connect(config["storage"]["db_path"])
+    db.set_meta(conn, _meta_key("forecast"),
+                (now_utc() - timedelta(hours=40)).isoformat(timespec="seconds"))
+    conn.commit()
+    assert "40h" in _update_nightly_alarm(config)
+    assert "nightly" in active_alarms(conn)
+    db.set_meta(conn, _meta_key("forecast"),
+                (now_utc() - timedelta(hours=3)).isoformat(timespec="seconds"))
+    conn.commit()
+    assert _update_nightly_alarm(config) is None
+    assert "nightly" not in active_alarms(conn)
+    conn.close()
