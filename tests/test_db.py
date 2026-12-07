@@ -431,3 +431,17 @@ def test_migration_closes_resolved_markets_and_only_those(tmp_path):
         assert db.migrate_close_resolved_markets(conn)["closed"] == 0
     finally:
         conn.close()
+
+
+def test_due_check_is_answered_from_the_covering_index(tmp_path):
+    """2026-12-07: MAX(ts) per (market, model) went through
+    idx_forecasts_condition and read every row of the market from the table;
+    at 4.6M rows the forecast pass became a 7-10 hour disk-bound walk."""
+    from lab.store import db
+
+    conn = db.connect(tmp_path / "lab.db")
+    plan = " ".join(r[-1] for r in conn.execute(
+        "EXPLAIN QUERY PLAN SELECT MAX(ts) AS last_ts FROM forecasts"
+        " WHERE condition_id = ? AND model_id = ?", ("0xa", "m0_market")))
+    assert "COVERING INDEX idx_forecasts_condition_model_ts" in plan, plan
+    conn.close()

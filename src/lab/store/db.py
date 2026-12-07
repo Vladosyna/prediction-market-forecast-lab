@@ -18,7 +18,9 @@ from lab.util import PROJECT_ROOT, now_utc_iso
 # shape of the database.
 # "15" adds forecasts.days_to_resolution_at_ts (2026-09-25, PAP 9.31).
 # "16" adds resolutions.venue_resolved_ts (2026-09-25).
-SCHEMA_VERSION = "17"
+# "17" adds eval_runs' net-of-cost columns (2026-09-30, PAP 9.41).
+# "18" adds idx_forecasts_condition_model_ts (2026-12-07); see SCHEMA.
+SCHEMA_VERSION = "18"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -165,6 +167,14 @@ CREATE TABLE IF NOT EXISTS wealth_ledger (
 
 CREATE INDEX IF NOT EXISTS idx_forecasts_condition ON forecasts(condition_id);
 CREATE INDEX IF NOT EXISTS idx_forecasts_model_ts ON forecasts(model_id, ts);
+-- Covering index for the forecast pass's due check, MAX(ts) per (market, model)
+-- (2026-12-07). With only idx_forecasts_condition, every check read every row
+-- of the market -- all models, all days -- from the table: ~150k checks a pass
+-- against 4.6M rows that no longer fit the page cache, and the pass went from
+-- ~1.5 to 7-10 disk-bound hours, long enough to swallow the 02:00 firing.
+-- On an existing database build it by hand before deploying: whichever process
+-- first connects at the new SCHEMA_VERSION builds it under the write lock.
+CREATE INDEX IF NOT EXISTS idx_forecasts_condition_model_ts ON forecasts(condition_id, model_id, ts);
 CREATE INDEX IF NOT EXISTS idx_markets_tier ON markets(tier);
 CREATE INDEX IF NOT EXISTS idx_llm_spend_date ON llm_spend(date);
 CREATE INDEX IF NOT EXISTS idx_model_versions_model ON model_versions(model_id);
