@@ -443,3 +443,80 @@ def test_chunked_clv_equals_a_single_pass_exactly(tmp_path):
         for r in (x for x in one_pass if x["model_id"] == mid):
             assert r["n"] == direct[r["horizon"]]["n"]
             assert r["drift"] == pytest.approx(direct[r["horizon"]]["mean_signed_drift"], abs=1e-12)
+
+
+def test_clv_validity_check_by_target_day_matches_the_whole_history_index(tmp_path, monkeypatch):
+    """2026-12-04: the check read every null-control snapshot since July into
+    one frame and OOM-killed every nightly eval in its last phase. It now reads
+    the target day and its neighbours per group of forecasts. Against the
+    previous algorithm -- one index over the union of dates -- every forecast
+    gets the same later mid, including targets near midnight."""
+    import random
+    from datetime import datetime, timedelta, timezone
+
+    import numpy as np
+
+    from lab import forecast as fc
+    from lab.eval import clv
+    from lab.store import db
+    from lab.store.snapshots import SnapshotStore, utc_date_str
+    from lab.util import load_config
+
+    rng = random.Random(11)
+    store = SnapshotStore(tmp_path / "snapshots")
+    ids = [f"0xs{i}" for i in range(6)]
+    t = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    end = datetime(2026, 11, 9, tzinfo=timezone.utc)
+    while t < end:
+        store.append([{"ts": t.isoformat(timespec="seconds"), "condition_id": c,
+                       "token_id_yes": "x", "mid": round(rng.random(), 3)}
+                      for c in ids if rng.random() < 0.7])
+        t += timedelta(minutes=rng.choice([20, 50, 130]))
+
+    conn = db.connect(tmp_path / "lab.db")
+    for c in ids:
+        conn.execute("INSERT INTO markets (condition_id, question, category, venue, tier,"
+                     " active, closed) VALUES (?, 'q', 'sports', 'polymarket', 'liquid', 1, 0)", (c,))
+        conn.execute("INSERT INTO resolutions (condition_id, resolved_ts, payout_yes, disputed)"
+                     " VALUES (?, '2026-11-20T00:00:00+00:00', ?, 0)", (c, float(rng.random() < 0.5)))
+    for _ in range(300):
+        ts = datetime(2026, 11, 1, tzinfo=timezone.utc) + timedelta(minutes=rng.randrange(7 * 1440))
+        db.append_forecast(conn, {"ts": ts.isoformat(timespec="seconds"),
+                                  "condition_id": rng.choice(ids), "model_id": "m0_market",
+                                  "p_yes": round(rng.uniform(0.05, 0.95), 3),
+                                  "p_market_at_ts": round(rng.uniform(0.05, 0.95), 3)})
+    conn.commit()
+    monkeypatch.setattr(fc, "null_control_ids_by_venue", lambda *_: {"polymarket": set(ids)})
+    cfg = load_config()
+    cfg["eval"]["clv_null_control_min_n"] = 5
+    cfg["eval"]["clv_null_control_max_corr"] = 2.0
+
+    # The previous algorithm, verbatim in substance.
+    horizon = cfg["eval"]["clv_horizons_hours"][0]
+    rows = conn.execute(
+        "SELECT f.ts, f.condition_id, f.p_yes, f.p_market_at_ts, r.payout_yes"
+        " FROM forecasts f JOIN resolutions r ON r.condition_id = f.condition_id"
+        f" WHERE f.condition_id IN ({','.join('?' * len(ids))})", tuple(set(ids))).fetchall()
+    all_dates, parsed = set(), []
+    for r in rows:
+        ts = datetime.fromisoformat(r["ts"])
+        parsed.append((dict(r), ts))
+        all_dates.add(utc_date_str(ts + timedelta(hours=horizon)))
+        all_dates.add(utc_date_str(ts + timedelta(hours=horizon) - timedelta(days=1)))
+    index = clv.build_mid_index(store.read_range(sorted(all_dates), columns=clv.CLV_SNAPSHOT_COLUMNS,
+                                                 condition_ids=set(ids)))
+    drifts, skills = [], []
+    for f, ts in parsed:
+        dis = f["p_yes"] - f["p_market_at_ts"]
+        later = clv._mid_at(index, f["condition_id"], ts + timedelta(hours=horizon))
+        if abs(dis) < 1e-9 or later is None:
+            continue
+        drifts.append(float(np.sign(dis)) * (later - f["p_market_at_ts"]))
+        y = f["payout_yes"]
+        skills.append((f["p_market_at_ts"] - y) ** 2 - (f["p_yes"] - y) ** 2)
+    expected = float(np.corrcoef(drifts, skills)[0, 1])
+
+    got = clv.clv_validity_check(conn, cfg, store)
+    assert got["n"] == len(drifts) and got["n"] > 100
+    assert got["correlation"] == expected
+    conn.close()

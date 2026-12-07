@@ -267,47 +267,61 @@ def clv_validity_check(conn, config: dict[str, Any], store: SnapshotStore) -> di
 
     horizon = config["eval"]["clv_horizons_hours"][0]
     placeholders = ",".join("?" * len(all_nc_ids))
-    rows = conn.execute(
+    cur = conn.execute(
         f"""
         SELECT f.ts, f.condition_id, f.p_yes, f.p_market_at_ts, r.payout_yes
         FROM forecasts f JOIN resolutions r ON r.condition_id = f.condition_id
         WHERE f.condition_id IN ({placeholders})
         """,
         tuple(all_nc_ids),
-    ).fetchall()
-    if not rows:
-        return {"trusted": True, "reason": "no_resolved_null_control_forecasts", "n": 0}
-
+    )
+    # Tuples grouped by the target's UTC day, and snapshots read one target day
+    # at a time (2026-12-04). This read once covered "a handful of sports
+    # markets"; since PAP 9.42 the Polymarket control is the whole pool, so the
+    # whole-history frame below became ~900 markets x every two-minute round
+    # since July, and it OOM-killed every nightly eval in its last phase
+    # (~340MB -> >1.1GB in 50 s) after every model had been scored. `_mid_at`
+    # only looks +/- tolerance (3 h) around the target, so a target on day D
+    # can only use rows from D-1, D or D+1: reading those days (where the old
+    # union of dates had them) gives every forecast the same mid as before.
+    parsed: list[tuple] = []
+    by_target_day: dict[str, list[int]] = {}
     all_dates: set[str] = set()
-    parsed = []
-    for row in rows:
-        ts = datetime.fromisoformat(row["ts"])
+    for ts_s, cid, p_yes, p_mkt, y in cur:
+        ts = datetime.fromisoformat(ts_s)
         if ts.tzinfo is None:
             ts = ts.replace(tzinfo=timezone.utc)
-        parsed.append((dict(row), ts))
-        all_dates.add(utc_date_str(ts + timedelta(hours=horizon)))
-        all_dates.add(utc_date_str(ts + timedelta(hours=horizon) - timedelta(days=1)))
-    # Null control only. Unfiltered this read every partition in the archive --
-    # 14.9M rows, ~675MB, then a Python index built over all of it -- to score a
-    # handful of sports markets. It OOM-killed the orchestrator every hour from
-    # 2026-08-02 to 08-06, right after `eval complete` and before the bundle
-    # could record its own success, which is what made the loop self-sustaining.
-    df = store.read_range(sorted(all_dates), columns=CLV_SNAPSHOT_COLUMNS,
-                          condition_ids=all_nc_ids)
-    mid_index = build_mid_index(df)
+        target = ts + timedelta(hours=horizon)
+        day = utc_date_str(target)
+        by_target_day.setdefault(day, []).append(len(parsed))
+        parsed.append((cid, p_yes, p_mkt, y, target))
+        all_dates.add(day)
+        all_dates.add(utc_date_str(target - timedelta(days=1)))
+    if not parsed:
+        return {"trusted": True, "reason": "no_resolved_null_control_forecasts", "n": 0}
+
+    later: list[float | None] = [None] * len(parsed)
+    for day, idxs in by_target_day.items():
+        d = datetime.fromisoformat(day).replace(tzinfo=timezone.utc)
+        dates = [x for x in (utc_date_str(d - timedelta(days=1)), day,
+                             utc_date_str(d + timedelta(days=1))) if x in all_dates]
+        wanted = {parsed[i][0] for i in idxs}
+        df = store.read_range(dates, columns=CLV_SNAPSHOT_COLUMNS, condition_ids=wanted)
+        mid_index = build_mid_index(df)
+        del df
+        for i in idxs:
+            later[i] = _mid_at(mid_index, parsed[i][0], parsed[i][4])
 
     drifts: list[float] = []
     skills: list[float] = []
-    for f, ts in parsed:
-        disagreement = f["p_yes"] - f["p_market_at_ts"]
+    for (cid, p_yes, p_mkt, y, _target), later_mid in zip(parsed, later):
+        disagreement = p_yes - p_mkt
         if abs(disagreement) < 1e-9:
             continue
-        later_mid = _mid_at(mid_index, f["condition_id"], ts + timedelta(hours=horizon))
         if later_mid is None:
             continue
-        y = f["payout_yes"]
-        drifts.append(float(np.sign(disagreement)) * (later_mid - f["p_market_at_ts"]))
-        skills.append((f["p_market_at_ts"] - y) ** 2 - (f["p_yes"] - y) ** 2)
+        drifts.append(float(np.sign(disagreement)) * (later_mid - p_mkt))
+        skills.append((p_mkt - y) ** 2 - (p_yes - y) ** 2)
 
     min_n = config["eval"].get("clv_null_control_min_n", 30)
     if len(drifts) < min_n:
