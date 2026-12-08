@@ -579,11 +579,18 @@ def refit_statistical_models(conn, config: dict[str, Any], *, apply: bool | froz
             if cid:
                 per_market[cid] = {"category": cat if cat is not None else "unknown",
                                    "outcome": outcome}
+        del first
+    # Nothing below reads the bootstrap observations or the M1 holdout, and
+    # they were the bulk of this run's memory when the base-rate step added
+    # its own (2026-12-08): a dry run peaked at 968 MB here, under a 1.1 GB
+    # cap with its 256 MB of swap full. Released first, and the resolutions
+    # are streamed rather than fetched whole; the base rates are unchanged.
+    del obs, live
     for r in conn.execute(
         """SELECT m.condition_id, m.category, r.payout_yes AS outcome
            FROM resolutions r JOIN markets m ON m.condition_id = r.condition_id
            WHERE r.disputed = 0"""
-    ).fetchall():
+    ):
         per_market[r["condition_id"]] = {"category": r["category"], "outcome": r["outcome"]}
     if per_market:
         m2 = fit_m2_baserates(list(per_market.values()))
