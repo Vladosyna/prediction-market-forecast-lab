@@ -343,31 +343,36 @@ def estimate_rho_bar_m7(conn, store, config: dict[str, Any],
     # peaked this step at ~1.07 GB and OOM-killed the monthly learn run.
     # Only the last value per market and day is used below, so the result is
     # the same.
-    import polars as pl
-
-    days = []
+    #
+    # Each day's last mids go straight into Python (2026-12-08). They used to
+    # stay polars frames until all 90 days were read, and a frame of ~800 rows
+    # cut from a day's ~300k by `group_by().last()` kept that day's whole
+    # string buffers alive -- RSS rose ~64 MB per day read, and the monthly
+    # learn run was OOM-killed in this step on 2026-12-01 (1.1 GB cap) and
+    # again in a 900 MB profile on 12-08. Same rows kept, same values: the
+    # last snapshot per market and day, a null mid leaving that day out.
+    last_mid: dict[str, dict[str, float]] = {}
     for date in dates:
         day = store.read_range([date], columns=["ts", "condition_id", "mid"],
                                condition_ids=pair_cids)
-        if not day.is_empty():
-            days.append(day.sort("ts").group_by("condition_id").last()
-                        .with_columns(pl.lit(date).alias("_date")))
-    if not days:
+        if day.is_empty():
+            continue
+        last = day.sort("ts").group_by("condition_id").last()
+        for cid, mid in zip(last.get_column("condition_id").to_list(),
+                            last.get_column("mid").to_list()):
+            if mid is not None:
+                last_mid.setdefault(cid, {})[date] = float(mid)
+        del day, last
+    if not last_mid:
         return None
-    df = pl.concat(days, how="diagonal")
 
     correlations = []
     for cid, pairs in by_cid.items():
         external_cids = [dbmod.venue_condition_id(p["venue"], p["external_id"]) for p in pairs]
         all_cids = [cid, *external_cids]
-        daily = df.filter(df["condition_id"].is_in(all_cids))
-        if daily.is_empty():
+        by_cid_date = {c: last_mid[c] for c in all_cids if c in last_mid}
+        if not by_cid_date:
             continue
-        by_cid_date: dict[str, dict[str, float]] = {}
-        for row in daily.to_dicts():
-            if row["mid"] is None:
-                continue
-            by_cid_date.setdefault(row["condition_id"], {})[row["_date"]] = float(row["mid"])
 
         for a, b in itertools.combinations(all_cids, 2):
             a_series, b_series = by_cid_date.get(a, {}), by_cid_date.get(b, {})
