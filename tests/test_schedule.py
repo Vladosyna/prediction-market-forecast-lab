@@ -553,3 +553,49 @@ def test_marking_the_oom_victim_is_best_effort():
     from lab.collect import runner
 
     runner._mark_preferred_oom_victim(999999999)   # nonexistent pid: must not raise
+
+
+def test_collector_job_cannot_leave_the_shared_connection_wedged(tmp_path):
+    """2026-12-08: a write that failed with "database is locked" left the
+    shared collector connection inside an implicit transaction; a read then
+    pinned a snapshot, and once any other connection committed, every later
+    write on the shared connection failed for 13 hours. The wrapper must end
+    whatever transaction a job leaves open, so the next job can write."""
+    import sqlite3
+
+    from lab.collect.runner import _ends_open_txn
+
+    path = tmp_path / "w.db"
+    shared = sqlite3.connect(path, timeout=0.2)
+    shared.execute("PRAGMA journal_mode=WAL")
+    shared.execute("CREATE TABLE t(x)")
+    shared.commit()
+    other = sqlite3.connect(path, timeout=0.2)
+
+    async def failing_job():
+        other.execute("INSERT INTO t VALUES (1)")  # holds the write lock
+        try:
+            shared.execute("INSERT INTO t VALUES (2)")
+        except sqlite3.OperationalError:
+            pass  # fail soft per item, as the snapshot rounds do
+        other.commit()
+        shared.execute("SELECT COUNT(*) FROM t").fetchall()  # pins a snapshot
+        other.execute("INSERT INTO t VALUES (3)")
+        other.commit()
+
+    async def writing_job():
+        shared.execute("INSERT INTO t VALUES (4)")
+        shared.commit()
+
+    asyncio.run(_ends_open_txn(failing_job, shared)())
+    assert not shared.in_transaction
+    asyncio.run(_ends_open_txn(writing_job, shared)())
+    assert other.execute("SELECT COUNT(*) FROM t").fetchone()[0] == 3
+
+    # And without the wrapper the same sequence really does wedge: the
+    # regression this test guards is the mechanism, not a hypothetical.
+    asyncio.run(failing_job())
+    with pytest.raises(sqlite3.OperationalError, match="locked"):
+        shared.execute("INSERT INTO t VALUES (5)")
+    shared.close()
+    other.close()

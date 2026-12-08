@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import logging
 import os
 import signal
@@ -203,6 +204,42 @@ def _add_interval_job(scheduler, fn, minutes: float, **kw) -> None:
     scheduler.add_job(fn, "interval", minutes=minutes, **kw)
 
 
+def _ends_open_txn(fn, conn):
+    """Wrap a collector job so it never leaves the shared connection inside a
+    transaction (2026-12-08).
+
+    Every collector job shares one connection. Python's sqlite3 opens a
+    transaction implicitly before a write; when that write fails with
+    "database is locked" the transaction stays open. The next read on the
+    connection pins a snapshot inside it, and from the first commit by any
+    other connection onward every later write on the shared connection fails
+    with "database is locked" too: the busy timeout cannot help, because the
+    snapshot is stale rather than contended. Nothing ever ended it, because the
+    failing jobs raise before their own commit -- or swallow the error per
+    market and carry on. From 03:24 to 16:32 on 2026-12-08 the collector wrote
+    nothing to SQLite: ~20 failures an hour, every Kalshi sync and closure
+    write lost, and the pinned snapshot kept the WAL from checkpointing (it
+    grew to 1.27 GB) while an outside `BEGIN IMMEDIATE` succeeded instantly.
+
+    COMMIT, not ROLLBACK, is what ends it, deliberately. If the transaction
+    holds no writes -- the wedged case -- COMMIT cannot fail and discards
+    nothing. If it does hold writes, they are ones this connection would
+    commit at the next job's commit anyway, so committing them now changes
+    when, not whether. A ROLLBACK could silently drop another job's pending
+    rows; COMMIT cannot drop anything.
+    """
+    @functools.wraps(fn)
+    async def wrapper() -> None:
+        try:
+            await fn()
+        finally:
+            if conn.in_transaction:
+                log.warning("collector: %s left the shared connection in a "
+                            "transaction -- committing to release it", fn.__name__)
+                conn.commit()
+    return wrapper
+
+
 # Minutes past each hour at which the Polymarket tail round starts.
 TAIL_ROUND_PHASE_MINUTES = 5
 # Seconds past each 5-minute boundary at which the Kalshi liquid round starts.
@@ -231,20 +268,24 @@ def register_collect_jobs(scheduler: AsyncIOScheduler, config: dict[str, Any]) -
     async def job_sync() -> None:
         if not is_paused(config):
             await sync_universe(gamma, conn, store, config)
+    job_sync = _ends_open_txn(job_sync, conn)
 
     async def job_snap_liquid() -> None:
         if not is_paused(config):
             await snapshot_tier(clob, conn, store, "liquid", config)
+    job_snap_liquid = _ends_open_txn(job_snap_liquid, conn)
 
     async def job_snap_tail() -> None:
         if not is_paused(config):
             await snapshot_tier(clob, conn, store, "tail", config)
+    job_snap_tail = _ends_open_txn(job_snap_tail, conn)
 
     async def job_resolutions() -> None:
         if not is_paused(config):
             await watch_resolutions(
                 gamma, conn, limit=config["collect"].get("resolution_backlog_limit", 200)
             )
+    job_resolutions = _ends_open_txn(job_resolutions, conn)
 
     cadence = config["collect"]["snapshot_interval_minutes"]
     _add_interval_job(scheduler, job_sync, config["universe"]["sync_interval_minutes"])
@@ -301,6 +342,7 @@ def register_collect_jobs(scheduler: AsyncIOScheduler, config: dict[str, Any]) -
     async def job_kalshi_sync() -> None:
         if not is_paused(config):
             await sync_kalshi_universe(kalshi, conn, config, store)
+    job_kalshi_sync = _ends_open_txn(job_kalshi_sync, conn)
 
     # Split per tier on 2026-08-18. One venue-wide job meant the liquid tier
     # inherited the tail's cadence -- a ~60-minute round against guardrail 13's
@@ -309,32 +351,39 @@ def register_collect_jobs(scheduler: AsyncIOScheduler, config: dict[str, Any]) -
     async def job_kalshi_snap_liquid() -> None:
         if not is_paused(config):
             await snapshot_kalshi(kalshi, conn, store, config, tier="liquid")
+    job_kalshi_snap_liquid = _ends_open_txn(job_kalshi_snap_liquid, conn)
 
     async def job_kalshi_snap_tail() -> None:
         if not is_paused(config):
             await snapshot_kalshi(kalshi, conn, store, config, tier="tail")
+    job_kalshi_snap_tail = _ends_open_txn(job_kalshi_snap_tail, conn)
 
     async def job_kalshi_resolutions() -> None:
         if not is_paused(config):
             await watch_kalshi_resolutions(
                 kalshi, conn,
                 limit=config["venues"]["kalshi"].get("resolution_backlog_limit", 200))
+    job_kalshi_resolutions = _ends_open_txn(job_kalshi_resolutions, conn)
 
     async def job_metaculus_snapshot() -> None:
         if not is_paused(config):
             await snapshot_metaculus(metaculus, conn, store, config)
+    job_metaculus_snapshot = _ends_open_txn(job_metaculus_snapshot, conn)
 
     async def job_metaculus_resolutions() -> None:
         if not is_paused(config):
             await watch_metaculus_resolutions(metaculus, conn)
+    job_metaculus_resolutions = _ends_open_txn(job_metaculus_resolutions, conn)
 
     async def job_manifold_sync() -> None:
         if not is_paused(config):
             await sync_manifold_markets(manifold, conn, config)
+    job_manifold_sync = _ends_open_txn(job_manifold_sync, conn)
 
     async def job_snap_matched() -> None:
         if not is_paused(config):
             await snapshot_matched_pairs(clob, kalshi, conn, store, config)
+    job_snap_matched = _ends_open_txn(job_snap_matched, conn)
 
     _add_interval_job(scheduler, job_kalshi_sync, venues_cfg["kalshi"]["sync_interval_minutes"])
     kalshi_cadence = venues_cfg["kalshi"]["snapshot_interval_minutes"]
