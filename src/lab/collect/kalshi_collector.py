@@ -553,9 +553,16 @@ async def snapshot_kalshi_markets(kalshi: KalshiClient, store: SnapshotStore,
         }
 
     rows = [r for r in await asyncio.gather(*(_one(m) for m in markets)) if r is not None]
+    # Snapshots first, the closure flags after (2026-12-08). The other way round,
+    # a database failure in the flag write threw away the whole round's
+    # snapshots: from 03:24 to 16:32 on 12-08 every liquid and tail round that
+    # saw a closed market (173 of them) died there, and Kalshi's archive kept
+    # ~5,900 rows an hour against ~83,000. Flags are re-derived from the next
+    # round's fetch; a snapshot that is not written is gone.
+    written = store.append(rows)
     if over and on_trading_over is not None:
         on_trading_over(over)
-    return store.append(rows)
+    return written
 
 
 async def snapshot_kalshi(kalshi: KalshiClient, conn, store: SnapshotStore,

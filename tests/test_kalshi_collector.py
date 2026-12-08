@@ -719,3 +719,34 @@ def test_the_liquid_round_rotates_its_ladders(tmp_path):
     assert asyncio.run(snapshot_kalshi(_Client(), conn, store, cfg, tier="liquid")) == 30
     assert 0 < len(books) < 30
     conn.close()
+
+
+def test_a_failed_closure_write_cannot_discard_the_rounds_snapshots(tmp_path):
+    """2026-12-08: the closure-flag write ran before the parquet append, so a
+    database failure in it discarded the whole round -- 173 Kalshi rounds in
+    13 hours, ~5,900 rows an hour kept against ~83,000. The snapshots must be
+    on disk before anything that can fail on the database runs."""
+    import sqlite3
+
+    from lab.collect.kalshi_collector import snapshot_kalshi_markets
+    from lab.store.snapshots import SnapshotStore
+
+    open_m = _market(ticker="T1", status="active")
+    closed_m = _market(ticker="T2", status="closed")
+
+    class _Client:
+        async def market(self, ticker):
+            return {"T1": open_m, "T2": closed_m}[ticker]
+
+    def failing_flags(ids):
+        raise sqlite3.OperationalError("database is locked")
+
+    store = SnapshotStore(str(tmp_path / "snapshots"))
+    markets = [{"condition_id": "kalshi:T1", "venue_native_id": "T1"},
+               {"condition_id": "kalshi:T2", "venue_native_id": "T2"}]
+    with pytest.raises(sqlite3.OperationalError):
+        asyncio.run(snapshot_kalshi_markets(
+            _Client(), store, markets, "2026-12-08T03:30:00+00:00",
+            on_trading_over=failing_flags))
+    df = store.read_range(["2026-12-08"])
+    assert sorted(df["condition_id"].to_list()) == ["kalshi:T1", "kalshi:T2"]
