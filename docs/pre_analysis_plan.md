@@ -1929,3 +1929,70 @@ on any outcome. The forecasts that were written are valid and stay in every stat
 recovered ones are ordinary forecasts made about four hours later than the rest of the night's. As
 in 9.39 and 9.43, no exclusion window is declared. Nothing in this addendum rests on any outcome or
 skill estimate.
+
+**Addendum 9.48 (2026-12-08).** From 2026-10-19 to 2026-12-08 the nightly bundle (forecast, then
+eval) did not once complete on schedule, and on twelve days in November no forecast was written at
+all. This records the loss, its causes, two rule changes made while fixing it, and a 13-hour loss of
+Kalshi snapshots on 2026-12-08. No exclusion window is declared, for the reason 9.39, 9.43 and 9.47
+gave.
+
+**What was lost.** No forecast from any model on 2026-11-06, 11-08, 11-09, 11-11, 11-12 and
+11-14..11-20. On the other days of the period the forecast step ran from the hourly catch-up rather
+than at 02:00, often more than once a UTC day, and some of those runs were killed partway and
+completed by a later run the same day. Forecasts therefore carry timestamps across the day rather
+than at 02:00. Distinct markets forecast by `m0_market` per day were 12,500-13,856 on Kalshi and
+1,494-1,671 on Polymarket from 10-19 to 11-03, and 8,933-10,193 and 1,211-1,757 from 11-04 to
+12-07. The lower Kalshi level from 11-04 is not a partial-pass artifact: the 12-08 pass, which
+completed and was recorded as complete, forecast 8,284 Kalshi markets. The ledger alone cannot
+show whether every earlier day's runs together reached every eligible market. A pass walks the
+eligible markets in the `markets` table's storage order, which is listing order and does not
+depend on any outcome.
+
+**Why.** The forecast and eval children were killed by the kernel for memory, at different steps on
+different days: the 24-hour price-move read, the eval's per-model resolved rows, and the eval's CLV
+validity check, which read the null control's snapshots for the whole archive. The forecast pass
+also took 7-10 hours on some days: its due check read every earlier forecast of each market from
+disk, which is slow whenever the database is not in memory, and a pass that long ran into the next
+night. The coverage watchdog runs at the end of
+the forecast step, so a step killed before its end raised nothing. Each cause was fixed and deployed
+by 2026-12-08 16:33 UTC; the 12-08 bundle completed (forecast 03:24-03:37, eval to 08:34). None of
+these fixes changes which forecasts are written or how a statistic is computed: the rows read, their
+order and every result are the same. Two operational changes go with them and change no row: the
+orchestrator's swap allowance was raised, and a covering index was added for the due check (schema
+18). A new hourly check raises a data-health alarm when no bundle has completed for 30 hours, which
+turns the collector's heartbeat into a `/fail` carrying the reason (§12 carve-out).
+
+**Rule change 1: a catch-up retries eval alone once the forecast step has succeeded that UTC day**
+(from 2026-12-08 16:33 UTC). Until then a catch-up after a failed eval re-ran the forecast step too.
+This is the mechanism 9.5 recorded. Under the calendar-day rule (9.38) that second pass wrote
+forecasts for markets not yet forecast that day, and price-move forecasts for markets whose 24-hour
+move exceeded 0.10. How many such rows a day
+received therefore depended on how many times that day's eval had failed. Now a day gets the same
+passes whether eval fails or not: markets that become eligible after the day's successful pass wait
+for the next day's pass, as they always did on a night with no failure. This is the shape the
+forecast cadence of §6 describes. The rows such re-runs added on earlier days stay in the ledger and
+in every statistic; 9.5's `dedup_daily` check, the first forecast per market, model and UTC day, is
+unaffected by them.
+
+**Rule change 2: the collector cannot keep its database connection inside a failed transaction**
+(from 2026-12-08 16:33 UTC). From 03:24 to 16:32 UTC on 2026-12-08 every write by the collector
+failed. A write that failed with "database is locked" left the collector's connection inside an open
+transaction. The next read pinned a database snapshot in it, and after the next commit by another
+process every later write on that connection failed too. Two consequences matter for this plan.
+First, every Kalshi liquid and tail snapshot round that saw a closed market (146 liquid, 27 tail)
+failed before writing its snapshots. Kalshi's archive for those hours holds about 5,900 rows an hour,
+from the matched-pair job, which was unaffected, against about 83,000 on 12-07. These snapshots
+cannot be recovered. Second, Kalshi universe syncs and resolution recording made in those hours were
+lost, so outcomes that settled then were recorded after 16:33. That delays `resolved_ts`, which is
+the lab's recording time; `venue_resolved_ts` is unaffected, and censoring (9.35) reads the stated
+end date, not either. The 12-08 pass read its prices at 03:24:27, 23 seconds before the first
+failed round, and H3's matched-pair series is complete. Phase 17's gap rule does not register this
+loss: it counts a bucket as covered when any market of the tier has a row, and the matched-pair legs
+kept theirs. The CLV drift statistic is exploratory (§7), and no correction is made to it. The
+collector now ends any transaction a job leaves open, and a Kalshi round writes its snapshots before
+its closure flags.
+
+**Standing under this plan.** Whether a forecast was written or a snapshot was kept depended on
+memory, the clock and database locks, not on any outcome. The forecasts that were written are valid
+and stay in every statistic. As in 9.39, 9.43 and 9.47, no exclusion window is declared. Nothing in
+this addendum rests on any outcome or skill estimate.
