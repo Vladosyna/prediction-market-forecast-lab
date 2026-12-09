@@ -4206,101 +4206,37 @@ confirmed:
     relation_type: identity
     pmxt_confidence: 0.95
   confirmed_ts: '2026-10-14T14:35:18+00:00'
-proposed:
 - condition_id: '0xf2d25c00b63871a5202141fe6f4b1c9bfd82d2bd254dc7e59ea55bd542aa7b62'
   question: Will the Republican Party win the HI-02 House seat?
   venue: kalshi
   external_id: KXHOUSERACE-HI02-26-R
   external_question: Will Republican win the House race for HI-02?
-  rationale: "Both markets resolve on whether the Republican Party wins the HI-02\
-    \ House seat in the 2026 midterms. The Kalshi market's only listed outcome is\
-    \ Brenton Awa, who is the Republican candidate for HI-02, and it resolves Yes\
-    \ if the HI-02 House member sworn in for the 2027 term is a Republican \u2014\
-    \ equivalent to the Polymarket question about the Republican Party winning the\
-    \ seat. Minor residual risk from the differences between 'wins the election' (Polymarket)\
-    \ and 'member sworn in' (Kalshi) in edge cases (death, party switch, vacancy),\
-    \ but these are negligible in the normal case."
-  confidence: 0.82
-  proposed_ts: '2026-10-14T15:28:44+00:00'
   source: pmxt
   source_meta:
     relation_type: identity
     pmxt_confidence: 0.95
-- condition_id: kalshi:KXHURCTOTMAJ-26DEC01-T2
-  question: Will there be more than 2 major Atlantic hurricanes in 2026?
-  venue: kalshi
-  external_id: KXHURCTOTMAJ-26DEC01-T2
-  external_question: Will there be more than 2 major Atlantic hurricanes in 2026?
-  rationale: Both ask whether more than 2 major Atlantic hurricanes occur in 2026;
-    identical event and threshold.
-  confidence: 0.98
-  proposed_ts: '2026-10-19T10:08:48+00:00'
-- condition_id: kalshi:KXEARTHQUAKEJAPAN-30
-  question: Will there be an at least 8.0 magnitude earthquake in Japan before 2030?
-  venue: kalshi
-  external_id: KXEARTHQUAKEJAPAN-30
-  external_question: Will there be an at least 8.0 magnitude earthquake in Japan before
-    2030?
-  rationale: 'Identical question: ''Will there be an at least 8.0 magnitude earthquake
-    in Japan before 2030?'' -- same event, magnitude threshold, location, and deadline.'
-  confidence: 0.99
-  proposed_ts: '2026-10-19T10:08:50+00:00'
+  confirmed_ts: '2026-12-09T15:13:52+00:00'
 - condition_id: '0x8d16da2d9c02f19254048af42560846ceb0f0bf5da071a0a312df1c58e2b8dd9'
   question: Will Justin Bieber release an album in 2026?
   venue: kalshi
   external_id: KXALBUMRELEASE-26-JUS
   external_question: Will Justin Bieber release a new album in 2026?
-  rationale: 'Both markets ask whether Justin Bieber releases a new album in 2026,
-    resolving the same real-world event. Polymarket''s criteria are more detailed
-    (excluding live/re-release/deluxe/compilation and requiring majority-original
-    tracks), but these are standard clarifications that do not contradict Kalshi''s
-    simpler ''releases a new album in 2026'' outcome. No substantive divergence in
-    the underlying event or resolution window (calendar year 2026). Minor risk: Kalshi''s
-    terser text lacks explicit exclusions, but it does not define a conflicting standard.'
-  confidence: 0.9
-  proposed_ts: '2026-10-19T18:05:40+00:00'
   source: pmxt
   source_meta:
     relation_type: identity
     pmxt_confidence: 0.95
+  confirmed_ts: '2026-12-09T15:13:55+00:00'
 - condition_id: '0xa9e24f23e61265a798a2e484c0ead96255e6cd94034dfc0ab58343aa907cc390'
   question: Will Kostadin Kostadinov win the next  Bulgarian presidential election?
   venue: kalshi
   external_id: KXBULGARIAPRES-26NOV15-KKOS
   external_question: Will Kostadin Kostadinov win the 2026 Bulgarian presidential
     election?
-  rationale: 'Both markets resolve on the same specific outcome: whether Kostadin
-    Kostadinov wins the next/2026 Bulgarian presidential election. Polymarket''s election
-    is expected in Fall 2026, and Kalshi''s ticker specifies 2026. Both use the same
-    candidate and the same real-world event, with Polymarket defaulting to ''Other''
-    if unresolved (Kalshi''s outcome simply becomes No), which is a minor mechanical
-    difference, not a resolution-criteria mismatch.'
-  confidence: 0.95
-  proposed_ts: '2026-10-22T16:42:21+00:00'
   source: pmxt
   source_meta:
     relation_type: identity
     pmxt_confidence: 0.95
-- condition_id: kalshi:KXHURCAT-26HANNA-T1
-  question: Will Hanna become a Category 1 hurricane?
-  venue: kalshi
-  external_id: KXHURCAT-26HANNA-T1
-  external_question: Will Hanna become a Category 1 hurricane?
-  rationale: Both ask whether the same named storm, Hanna, becomes a Category 1 hurricane;
-    identical event and resolution criteria.
-  confidence: 0.98
-  proposed_ts: '2026-10-26T09:10:17+00:00'
-- condition_id: kalshi:KXRONI-27AUG-T30
-  question: "Will the peak RONI value during the 2026-27 El Ni\xF1o season be at least\
-    \ 3.0\xB0C?"
-  venue: kalshi
-  external_id: KXRONI-27AUG-T30
-  external_question: "Will the peak RONI value during the 2026-27 El Ni\xF1o season\
-    \ be at least 3.0\xB0C?"
-  rationale: "Identical question: peak RONI value during the 2026-27 El Ni\xF1o season\
-    \ being at least 3.0\xB0C. Same metric (RONI), same season, same threshold."
-  confidence: 0.95
-  proposed_ts: '2026-10-26T09:10:20+00:00'
+  confirmed_ts: '2026-12-09T15:13:57+00:00'
 - condition_id: '0x97a13262d6801d392fbe2a1c31ea1c1210c15ebd7f078fc1473eb6f4e5b89759'
   question: Will the Democratic Party win the popular vote in the 2026 U.S. House
     of Representatives midterm elections by between 14% and 16%?
@@ -4308,66 +4244,31 @@ proposed:
   external_id: KXHOUSEPOPVOTEMARGIN-27NOV03-B15
   external_question: Will the Democratic margin of victory in the 2026 U.S. House
     of Representatives national popular vote be between 14 and 16%?
-  rationale: 'Both markets resolve on the same underlying quantity: the Democratic
-    vs. Republican national popular vote margin in the 2026 U.S. House elections,
-    bracketed between 14% and 16%. The slight discrepancy is boundary treatment: Polymarket''s
-    bracket [14%,16%] resolves ties to the higher bracket (also effectively [14%,16%],
-    including both 14 and 16), while Kalshi is inclusive of the lower bound and exclusive
-    of the upper bound ([14%,16)). This means a margin of exactly 16.00% would diverge
-    (Polymarket YES, Kalshi NO), but such an exact-boundary outcome is extremely unlikely
-    with real vote percentages. The event, metric (percentage-point margin of Democratic
-    minus Republican House popular vote share), timeframe, and resolution logic are
-    substantively identical, so identity is a reasonable classification despite the
-    minor upper-bound edge case.'
-  confidence: 0.85
-  proposed_ts: '2026-10-31T20:03:39+00:00'
   source: pmxt
   source_meta:
     relation_type: identity
     pmxt_confidence: 0.95
-- condition_id: kalshi:KXLAYOFFSYINFO-26-494000
-  question: More tech layoffs in 2026 than in 2025?
-  venue: kalshi
-  external_id: KXLAYOFFSYINFO-26-494000
-  external_question: More tech layoffs in 2026 than in 2025?
-  rationale: "Identical question: 'More tech layoffs in 2026 than in 2025?' \u2014\
-    \ exact same real-world event and resolution criteria."
-  confidence: 0.95
-  proposed_ts: '2026-11-02T14:00:03+00:00'
+  confirmed_ts: '2026-12-09T15:13:59+00:00'
 - condition_id: '0xc7f679982ec869e043a54456aa4c5003adf265ab96d8c96e09875c9284ed681c'
   question: Will Eminem release an album in 2026?
   venue: kalshi
   external_id: KXALBUMRELEASE-26-EMI
   external_question: Will Eminem release a new album in 2026?
-  rationale: "Both markets resolve on the same specific event: whether Eminem releases\
-    \ a new album in 2026. Polymarket's criteria provide detailed definitions (original\
-    \ album, official streaming/download availability), while Kalshi's criterion is\
-    \ terser but points to the same event via its ticker (KXALBUMRELEASE-26-EMI) and\
-    \ Eminem outcome label. Minor difference in resolution detail/source specificity\
-    \ is not a substantive conflict\u2014both hinge on an official new Eminem album\
-    \ release in 2026, excluding non-original compilations is a reasonable implicit\
-    \ assumption on both sides. Same subject, same year, same triggering event."
-  confidence: 0.92
-  proposed_ts: '2026-11-03T11:43:32+00:00'
   source: pmxt
   source_meta:
     relation_type: identity
     pmxt_confidence: 0.95
+  confirmed_ts: '2026-12-09T15:14:01+00:00'
 - condition_id: '0x193811133067252c62713ace40b7e839ee92deb66e6c6de6650771e495ee4eeb'
   question: Xochitl Gomez as America Chavez?
   venue: kalshi
   external_id: KXROLEINPRODUCTIONDOOMSDAY-XOC
   external_question: 'Will Xochitl Gomez perform as America Chavez in Avengers: Doomsday?'
-  rationale: 'Both markets resolve on the same specific outcome: whether Xochitl Gomez
-    appears/perform as America Chavez in Avengers: Doomsday. Polymarket''s broader
-    market-set text is a generic template, but the named leg question matches Kalshi''s
-    specific outcome label exactly.'
-  confidence: 0.93
-  proposed_ts: '2026-11-05T13:10:26+00:00'
   source: pmxt
   source_meta:
     relation_type: identity
     pmxt_confidence: 0.95
+  confirmed_ts: '2026-12-09T15:14:03+00:00'
 - condition_id: '0x3c1312e1589df1405a01bc9b481f89f012a5c263dae8712e1e5af70ab5240480'
   question: "Will Diosdado Cabello Rond\xF3n be the de facto leader of Venezuela at\
     \ the end of 2026?"
@@ -4375,18 +4276,11 @@ proposed:
   external_id: KXVENEZDEFACTO-27JAN01-DCAB
   external_question: Will Diosdado Cabello de facto hold head of state of Venezuela
     at the end of 2026?
-  rationale: Both markets ask whether Diosdado Cabello will de facto hold the head
-    of state position of Venezuela at the end of 2026. Polymarket provides detailed
-    de facto authority criteria; Kalshi's outcome is the specific 'Diosdado Cabello'
-    leg resolving Yes if he de facto holds head of state at end of 2026. The resolution
-    dates (Dec 31, 2026 / end of 2026) and the core criterion (de facto head of state)
-    align, so the legs describe the same event.
-  confidence: 0.9
-  proposed_ts: '2026-11-06T19:56:40+00:00'
   source: pmxt
   source_meta:
     relation_type: identity
     pmxt_confidence: 0.95
+  confirmed_ts: '2026-12-09T15:14:05+00:00'
 - condition_id: '0x7590cbc21f9c580c11c83294b29070e4ce8629ef869058d84128407ae7ec36dd'
   question: "Will Nicol\xE1s Maduro be the de facto leader of Venezuela at the end\
     \ of 2026?"
@@ -4394,77 +4288,42 @@ proposed:
   external_id: KXVENEZDEFACTO-27JAN01-NMAD
   external_question: "Will Nicol\xE1s Maduro de facto hold head of state of Venezuela\
     \ at the end of 2026?"
-  rationale: "Both markets resolve on whether Nicol\xE1s Maduro is the de facto head\
-    \ of state of Venezuela at the end of 2026 (Dec 31, 2026). The Polymarket question\
-    \ names Maduro and the criteria define 'de facto holds' as exercising primary\
-    \ executive authority; Kalshi's specific outcome (ticker suffix NMAD, 'Nicol\xE1\
-    s Maduro' outcome) asks the same for the same person and same date. Resolution\
-    \ semantics align: effective governing control rather than formal recognition,\
-    \ and both reference end-of-2026 timing. Minor wording differences (Polymarket's\
-    \ more detailed fallback for 'No Head of State') don't change the substantive\
-    \ event for the Maduro leg. High confidence of identity."
-  confidence: 0.93
-  proposed_ts: '2026-11-10T11:23:17+00:00'
   source: pmxt
   source_meta:
     relation_type: identity
     pmxt_confidence: 0.95
-- condition_id: kalshi:KXBIGSKYOPEN-27-06DEC26
-  question: Will Big Sky open before Dec 6, 2026?
-  venue: kalshi
-  external_id: KXSTOWEOPEN-27-06DEC26
-  external_question: Will Stowe Mountain Resort open before Dec 6, 2026?
-  rationale: Same event type (ski resort opening date) with identical 'before Dec
-    6, 2026' resolution structure; only the resort differs (Stowe vs Big Sky), making
-    it the closest analog though not the same resort.
-  confidence: 0.85
-  proposed_ts: '2026-11-10T12:23:49+00:00'
-- condition_id: kalshi:KXHMONTH-26OCT
-  question: Will  Oct 2026 be the hottest Oct ever?
-  venue: kalshi
-  external_id: KXHMONTH-26OCT
-  external_question: Will  Oct 2026 be the hottest Oct ever?
-  rationale: 'Identical question: whether October 2026 will be the hottest October
-    on record.'
-  confidence: 0.99
-  proposed_ts: '2026-11-10T12:23:49+00:00'
+  confirmed_ts: '2026-12-09T15:14:08+00:00'
 - condition_id: '0xc5b751a3ead913be1a0fa6f1f587a52dd1b7fb3a8f15288e43c430d54b6e8d52'
   question: Will Frank Ocean release an album in 2026?
   venue: kalshi
   external_id: KXALBUMRELEASE-26-FRA
   external_question: Will Frank Ocean release a new album in 2026?
-  rationale: "Both markets resolve on the same real-world event: whether Frank Ocean\
-    \ releases a new album in 2026. The Kalshi outcome 'Frank Ocean' (ticker suffix\
-    \ -FRA) corresponds directly to the Polymarket question. Polymarket's criteria\
-    \ are more detailed but consistent in substance\u2014an official new album release\
-    \ of original material in 2026. Minor definitional nuance (e.g., what counts as\
-    \ an 'album' vs. EP, or threshold rules) could theoretically create edge cases,\
-    \ but the core event and resolution timing align, warranting a high-confidence\
-    \ match."
-  confidence: 0.9
-  proposed_ts: '2026-11-12T19:51:43+00:00'
   source: pmxt
   source_meta:
     relation_type: identity
     pmxt_confidence: 0.95
+  confirmed_ts: '2026-12-09T15:14:11+00:00'
 - condition_id: '0xc29194f3f96257d0e230310dc9ecd4258da318223174499451f8f3c29cecf9b3'
   question: Will Germany recognize Palestine before 2027?
   venue: kalshi
   external_id: KXRECOGPALESTINE-27-GER
   external_question: Who will recognize Palestine?
-  rationale: 'Both markets resolve on the same specific event: Germany formally recognizing
-    the State of Palestine before Jan 1, 2027 (Polymarket''s Dec 31, 2026 cutoff is
-    the same date). Polymarket''s ''will Germany recognize'' question aligns with
-    the Kalshi outcome leg ''Germany'' on the ''Who will recognize Palestine?'' market,
-    per its ticker KXRECOGPALESTINE-27-GER. Resolution criteria are substantively
-    identical (formal recognition required, announcements of intent insufficient per
-    Polymarket; same event and deadline). Minor wording differences only.'
-  confidence: 0.93
-  proposed_ts: '2026-11-16T22:48:21+00:00'
   source: pmxt
   source_meta:
     relation_type: identity
     pmxt_confidence: 0.95
+  confirmed_ts: '2026-12-09T15:14:13+00:00'
+- condition_id: '0xca634275e74cabcc22dfc4b3528f9d195869aa4827c63005fa817f459dd19ee5'
+  question: Will Travis Scott release an album in 2026?
+  venue: kalshi
+  external_id: KXALBUMRELEASE-26-TRA
+  external_question: Will Travis Scott release a new album in 2026?
+  source: pmxt
+  source_meta:
+    relation_type: identity
+    pmxt_confidence: 0.95
+  confirmed_ts: '2026-12-09T15:14:16+00:00'
+proposed:
 - condition_id: '0xe67f4d31f0eba1b009b49d7a7739b2a5f53a2d7d979a0902b465a510492c33bb'
   question: Will 2026 be the hottest year on record?
   venue: kalshi
@@ -4474,46 +4333,6 @@ proposed:
     \ \u2014 same event and resolution."
   confidence: 0.95
   proposed_ts: '2026-11-16T23:15:20+00:00'
-- condition_id: kalshi:KXGTEMP-26-P0
-  question: Will 2026 be the hottest year on record?
-  venue: kalshi
-  external_id: KXGTEMP-26-P0
-  external_question: Will 2026 be the hottest year on record?
-  rationale: 'Identical question wording: ''Will 2026 be the hottest year on record?''
-    Same real-world event (2026 global temperature record) and same resolution framing.'
-  confidence: 0.9
-  proposed_ts: '2026-11-16T23:15:21+00:00'
-- condition_id: kalshi:KXGTEMP-26-P0
-  question: Will 2026 be the hottest year on record?
-  venue: kalshi
-  external_id: KXGTEMP-27-P0
-  external_question: Will 2026 be the hottest year on record?
-  rationale: Same question wording 'Will 2026 be the hottest year on record?'; the
-    -27 suffix likely denotes a contract year variant, but the question text and subject
-    (whether 2026 is the hottest year on record) match identically.
-  confidence: 0.75
-  proposed_ts: '2026-11-16T23:15:21+00:00'
-- condition_id: '0xca634275e74cabcc22dfc4b3528f9d195869aa4827c63005fa817f459dd19ee5'
-  question: Will Travis Scott release an album in 2026?
-  venue: kalshi
-  external_id: KXALBUMRELEASE-26-TRA
-  external_question: Will Travis Scott release a new album in 2026?
-  rationale: 'Both markets resolve on the same real-world event: Travis Scott officially
-    releasing a new album in 2026. The Kalshi outcome ''Travis Scott'' (ticker KXALBUMRELEASE-26-TRA)
-    is the specific leg corresponding to that artist, matching the Polymarket question.
-    Minor differences: Polymarket specifies detailed album-qualification rules (excluding
-    live/re-release/deluxe/compilation, requiring 50% new tracks) and resolution sources
-    (Spotify/Apple Music precedence) that Kalshi''s terse criteria omit, and Polymarket
-    deadlines to Dec 31, 2026 11:59 PM PT while Kalshi just says ''in 2026''. These
-    are edge-case definitional nuances unlikely to diverge for a normal studio album
-    release, and no clear contradictory criteria exist. Residual risk is low but nonzero
-    due to the absent qualifying rules on Kalshi, hence 0.9 rather than higher.'
-  confidence: 0.9
-  proposed_ts: '2026-11-22T15:21:01+00:00'
-  source: pmxt
-  source_meta:
-    relation_type: identity
-    pmxt_confidence: 0.95
 rejected:
 - condition_id: '0x836b850fc838195374862551a36f1c8691d96ff01e58b0a071f0fc1a0e357fb1'
   question: Will LeBron James win the 2028 US Presidential Election?
@@ -4552,3 +4371,39 @@ rejected:
     the end of McConnell's term (2027-01-03). A resignation in Nov or Dec 2026 resolves
     Polymarket YES and Kalshi NO. Same underlying event, non-identical criteria. Found
     by the 2026-07-28 re-audit.
+- condition_id: kalshi:KXHURCTOTMAJ-26DEC01-T2
+  venue: kalshi
+  external_id: KXHURCTOTMAJ-26DEC01-T2
+  reason: kalshi-kalshi pair from the venue-unfiltered LLM proposer (fixed 473c2c0)
+- condition_id: kalshi:KXEARTHQUAKEJAPAN-30
+  venue: kalshi
+  external_id: KXEARTHQUAKEJAPAN-30
+  reason: kalshi-kalshi pair from the venue-unfiltered LLM proposer (fixed 473c2c0)
+- condition_id: kalshi:KXHURCAT-26HANNA-T1
+  venue: kalshi
+  external_id: KXHURCAT-26HANNA-T1
+  reason: kalshi-kalshi pair from the venue-unfiltered LLM proposer (fixed 473c2c0)
+- condition_id: kalshi:KXRONI-27AUG-T30
+  venue: kalshi
+  external_id: KXRONI-27AUG-T30
+  reason: kalshi-kalshi pair from the venue-unfiltered LLM proposer (fixed 473c2c0)
+- condition_id: kalshi:KXLAYOFFSYINFO-26-494000
+  venue: kalshi
+  external_id: KXLAYOFFSYINFO-26-494000
+  reason: kalshi-kalshi pair from the venue-unfiltered LLM proposer (fixed 473c2c0)
+- condition_id: kalshi:KXBIGSKYOPEN-27-06DEC26
+  venue: kalshi
+  external_id: KXSTOWEOPEN-27-06DEC26
+  reason: kalshi-kalshi pair from the venue-unfiltered LLM proposer (fixed 473c2c0)
+- condition_id: kalshi:KXHMONTH-26OCT
+  venue: kalshi
+  external_id: KXHMONTH-26OCT
+  reason: kalshi-kalshi pair from the venue-unfiltered LLM proposer (fixed 473c2c0)
+- condition_id: kalshi:KXGTEMP-26-P0
+  venue: kalshi
+  external_id: KXGTEMP-26-P0
+  reason: kalshi-kalshi pair from the venue-unfiltered LLM proposer (fixed 473c2c0)
+- condition_id: kalshi:KXGTEMP-26-P0
+  venue: kalshi
+  external_id: KXGTEMP-27-P0
+  reason: kalshi-kalshi pair from the venue-unfiltered LLM proposer (fixed 473c2c0)
