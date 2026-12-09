@@ -1996,3 +1996,35 @@ its closure flags.
 memory, the clock and database locks, not on any outcome. The forecasts that were written are valid
 and stay in every statistic. As in 9.39, 9.43 and 9.47, no exclusion window is declared. Nothing in
 this addendum rests on any outcome or skill estimate.
+
+**Addendum 9.49 (2026-12-09).** Five confirmed cross-venue pairs were not cross-venue: both sides
+were the same Kalshi market, or two different Kalshi markets. They were withdrawn from `confirmed`
+on 2026-12-09. This records how they got there, what they wrote, and how they are treated.
+
+**Cause.** M7's LLM match proposer (§6) chose "our" side from the `markets` table with no venue
+filter. Since Phase 10 that table holds Kalshi as well, so the proposer offered Kalshi's own liquid
+markets and matched them against Kalshi. Every proposal is confirmed by a human, and these five were
+confirmed between 2026-09-07 and 2026-10-09 among several hundred genuine pairs. Nine more were still
+pending on 2026-12-09 and were rejected. The proposer has selected Polymarket markets only since
+2026-12-09 (473c2c0). Pairs proposed through pmxt were never affected: their Polymarket side comes
+from Polymarket itself.
+
+**The five pairs.** Three matched a market to itself: `KXOSCARPIC-27-ODY` (The Odyssey, Best
+Picture), `KXLARGECUT-26` (a Fed cut larger than 25 bp in 2026) and `KXHURCAT-26EDOUARD-T1`. Two
+matched different questions: `KXHIGHAUS-26SEP13-B99.5` with the same bucket on 2026-09-14, and
+`KXHURCAT-26FAY-T1` (Fay reaches Category 1) with `KXHURRICANENAMES-26DEC01ATL-FAY` (a storm named
+Fay). They wrote **174** `m7_crossvenue` rows on Kalshi markets, 0.8% of all M7 rows: 80, 74, 15, 5
+and 0 respectively. On a self-matched market M7's forecast is that market's own price, so its paired
+skill is zero up to timing; on the two mismatched markets it is another question's price.
+
+**What changes.** M7 writes no forecast on these markets from 2026-12-09, and they are no longer in
+the confirmed pair set that H3 and the matched-pair collection read. Their high-frequency snapshot
+history stays in the archive. The `event_id` of all seven markets involved is the venue's own event
+grouping, which the Kalshi sync re-derives, so no event clustering was affected.
+
+**Standing under this plan.** The 174 rows stay in the append-only ledger and in every statistic;
+no exclusion is declared. All of them are on Kalshi markets. Every statistic is computed per venue
+against that venue's own price (§7), and H3 is stated over Polymarket's price, so H3's Polymarket
+cells contain none of these rows. They enter only M7's Kalshi cells, where the self-matched rows
+pull skill toward zero and the mismatched ones add noise. The error was in which markets were
+paired, not in any outcome. Nothing in this addendum rests on any outcome or skill estimate.
