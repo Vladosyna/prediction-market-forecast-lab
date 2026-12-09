@@ -626,6 +626,11 @@ def propose_matches(conn, config: dict[str, Any], kalshi_candidates, llm,
     # legs are ranked. An even per-category share guarantees every priority
     # category gets a fair shot at being proposed.
     per_cat = max(1, top_k // len(cats))
+    # Polymarket only (2026-12-09). The markets table has held every venue
+    # since Phase 10, and without the venue filter Kalshi's own liquid markets
+    # were offered as "our" side and matched against Kalshi -- usually to
+    # themselves. 9 of the 21 proposals pending on 12-09 were such pairs, and
+    # 5 had already been confirmed.
     # Distinct EVENTS, not raw rows: verified live that even within one
     # category, one negRisk event's legs (e.g. 5 mutually exclusive "Fed
     # hikes/cuts/holds after the July meeting" buckets) can fill the whole
@@ -638,7 +643,8 @@ def propose_matches(conn, config: dict[str, Any], kalshi_candidates, llm,
         raw = conn.execute(
             """
             SELECT condition_id, question, event_id, category FROM markets
-            WHERE tier = 'liquid' AND category = ? AND active = 1 AND closed = 0
+            WHERE venue = 'polymarket'
+              AND tier = 'liquid' AND category = ? AND active = 1 AND closed = 0
             ORDER BY volume_num DESC LIMIT ?
             """,
             (cat, oversample),

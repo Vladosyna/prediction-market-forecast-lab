@@ -1287,3 +1287,33 @@ def test_repair_pass_finds_and_bounds_incomplete_legs(tmp_path, monkeypatch):
     assert conn.execute("SELECT COUNT(*) FROM markets WHERE venue='kalshi' AND active=1"
                         ).fetchone()[0] == 2
     conn.close()
+
+
+def test_propose_matches_never_offers_a_kalshi_market_as_our_side(config, tmp_path):
+    """2026-12-09: the markets table holds every venue, and the proposer's
+    query had no venue filter, so Kalshi's own liquid markets were offered as
+    the Polymarket side and matched to themselves (9 of 21 pending proposals,
+    5 already confirmed)."""
+    conn = db.connect(config["storage"]["db_path"])
+    for cid, venue, vol in (("0xpm1", "polymarket", 1000), ("kalshi:KX1", "kalshi", 9_000_000)):
+        conn.execute(
+            """INSERT INTO markets (condition_id, slug, question, category, description,
+                                    end_date_iso, token_id_yes, tier, active, closed,
+                                    liquidity_num, volume_num, venue)
+               VALUES (?, ?, ?, 'weather', 'd', '2026-12-31T00:00:00+00:00', 'tok',
+                       'liquid', 1, 0, 200000, ?, ?)""",
+            (cid, cid, f"Question {cid}?", vol, venue),
+        )
+    conn.commit()
+    config["universe"]["priority_categories"] = ["weather"]
+    config["cross_venue"]["propose_top_k"] = 5
+    map_path = tmp_path / "markets_map.yaml"
+    save_markets_map({"confirmed": [], "proposed": []}, map_path)
+
+    llm = RecordingFakeLlm()
+    propose_matches(conn, config, {"weather": [FakeKalshiCandidate("KX1", "Question kalshi:KX1?")]},
+                    llm, markets_map_path=map_path)
+
+    assert len(llm.prompts) == 1          # the Kalshi market got no prompt of its own
+    assert "Question 0xpm1?" in llm.prompts[0]
+    conn.close()
