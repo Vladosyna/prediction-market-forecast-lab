@@ -2097,12 +2097,6 @@ confirmed:
     relation_type: identity
     pmxt_confidence: 0.95
   confirmed_ts: '2026-09-07T14:21:13+00:00'
-- condition_id: kalshi:KXOSCARPIC-27-ODY
-  question: Will The Odyssey win Best Picture at the Oscars?
-  venue: kalshi
-  external_id: KXOSCARPIC-27-ODY
-  external_question: Will The Odyssey win Best Picture at the Oscars?
-  confirmed_ts: '2026-09-07T14:21:16+00:00'
 - condition_id: '0x7586a96520578acaaaa4ea84a2582f197f84255da1f3392a7aa300386c187b37'
   question: Will Benjamin Netanyahu be the next Prime Minister of Israel?
   venue: kalshi
@@ -2124,24 +2118,6 @@ confirmed:
     relation_type: identity
     pmxt_confidence: 0.95
   confirmed_ts: '2026-09-13T08:16:25+00:00'
-- condition_id: kalshi:KXLARGECUT-26
-  question: Will the Fed cut rates more than 25 bps in 2026?
-  venue: kalshi
-  external_id: KXLARGECUT-26
-  external_question: Will the Fed cut rates more than 25 bps in 2026?
-  confirmed_ts: '2026-09-14T14:09:17+00:00'
-- condition_id: kalshi:KXHIGHAUS-26SEP13-B99.5
-  question: "Will the maximum temperature be 99-100\xB0 on Sep 13, 2026?"
-  venue: kalshi
-  external_id: KXHIGHAUS-26SEP14-B99.5
-  external_question: "Will the maximum temperature be 99-100\xB0 on Sep 14, 2026?"
-  confirmed_ts: '2026-09-14T14:09:19+00:00'
-- condition_id: kalshi:KXHURCAT-26EDOUARD-T1
-  question: Will Edouard become a Category 1 hurricane?
-  venue: kalshi
-  external_id: KXHURCAT-26EDOUARD-T1
-  external_question: Will Edouard become a Category 1 hurricane?
-  confirmed_ts: '2026-09-14T14:09:21+00:00'
 - condition_id: '0xb5fc3b7840bdb5c4f83e9d2fe63b09added72e53558a97aec8891f657d465614'
   question: Will Trey Yesavage win the 2026 AL Rookie of the Year award?
   venue: kalshi
@@ -3824,12 +3800,6 @@ confirmed:
     relation_type: identity
     pmxt_confidence: 0.95
   confirmed_ts: '2026-10-09T15:10:37+00:00'
-- condition_id: kalshi:KXHURCAT-26FAY-T1
-  question: Will Fay become a Category 1 hurricane?
-  venue: kalshi
-  external_id: KXHURRICANENAMES-26DEC01ATL-FAY
-  external_question: Will Fay be categorized as a hurricane in the Atlantic in 2026?
-  confirmed_ts: '2026-10-09T15:10:38+00:00'
 - condition_id: '0x07aecfdb8b93c2d9ee827358f7623b83cc8b1462d6e7386d4430b85b69522653'
   question: Will John Tory win the 2026 Toronto mayoral election?
   venue: kalshi
@@ -4407,3 +4377,48 @@ rejected:
   venue: kalshi
   external_id: KXGTEMP-27-P0
   reason: kalshi-kalshi pair from the venue-unfiltered LLM proposer (fixed 473c2c0)
+- condition_id: kalshi:KXOSCARPIC-27-ODY
+  question: Will The Odyssey win Best Picture at the Oscars?
+  venue: kalshi
+  external_id: KXOSCARPIC-27-ODY
+  external_question: Will The Odyssey win Best Picture at the Oscars?
+  confirmed_ts: '2026-09-07T14:21:16+00:00'
+  rejected_ts: '2026-12-09T15:31:43+00:00'
+  reason: kalshi-kalshi pair (venue-unfiltered LLM proposer, fixed 473c2c0); withdrawn
+    from confirmed by the operator 2026-12-09, PAP 9.49
+- condition_id: kalshi:KXLARGECUT-26
+  question: Will the Fed cut rates more than 25 bps in 2026?
+  venue: kalshi
+  external_id: KXLARGECUT-26
+  external_question: Will the Fed cut rates more than 25 bps in 2026?
+  confirmed_ts: '2026-09-14T14:09:17+00:00'
+  rejected_ts: '2026-12-09T15:31:43+00:00'
+  reason: kalshi-kalshi pair (venue-unfiltered LLM proposer, fixed 473c2c0); withdrawn
+    from confirmed by the operator 2026-12-09, PAP 9.49
+- condition_id: kalshi:KXHIGHAUS-26SEP13-B99.5
+  question: "Will the maximum temperature be 99-100\xB0 on Sep 13, 2026?"
+  venue: kalshi
+  external_id: KXHIGHAUS-26SEP14-B99.5
+  external_question: "Will the maximum temperature be 99-100\xB0 on Sep 14, 2026?"
+  confirmed_ts: '2026-09-14T14:09:19+00:00'
+  rejected_ts: '2026-12-09T15:31:43+00:00'
+  reason: kalshi-kalshi pair (venue-unfiltered LLM proposer, fixed 473c2c0); withdrawn
+    from confirmed by the operator 2026-12-09, PAP 9.49
+- condition_id: kalshi:KXHURCAT-26EDOUARD-T1
+  question: Will Edouard become a Category 1 hurricane?
+  venue: kalshi
+  external_id: KXHURCAT-26EDOUARD-T1
+  external_question: Will Edouard become a Category 1 hurricane?
+  confirmed_ts: '2026-09-14T14:09:21+00:00'
+  rejected_ts: '2026-12-09T15:31:43+00:00'
+  reason: kalshi-kalshi pair (venue-unfiltered LLM proposer, fixed 473c2c0); withdrawn
+    from confirmed by the operator 2026-12-09, PAP 9.49
+- condition_id: kalshi:KXHURCAT-26FAY-T1
+  question: Will Fay become a Category 1 hurricane?
+  venue: kalshi
+  external_id: KXHURRICANENAMES-26DEC01ATL-FAY
+  external_question: Will Fay be categorized as a hurricane in the Atlantic in 2026?
+  confirmed_ts: '2026-10-09T15:10:38+00:00'
+  rejected_ts: '2026-12-09T15:31:43+00:00'
+  reason: kalshi-kalshi pair (venue-unfiltered LLM proposer, fixed 473c2c0); withdrawn
+    from confirmed by the operator 2026-12-09, PAP 9.49
