@@ -157,3 +157,4 @@
 {"committed_ts":"2026-12-07T12:07:56+00:00","date":"2026-12-06","first_id":4681015,"last_id":4747435,"ledger_id":"d4dd00f1","prospective":true,"row_count":55772,"sha256":"87daa54b9465ed90bc5526c07164803158f00fceea7ad809e412bccf5a31dbc3"}
 {"committed_ts":"2026-12-08T02:45:27+00:00","date":"2026-12-07","first_id":4746702,"last_id":4803870,"ledger_id":"d4dd00f1","prospective":true,"row_count":56539,"sha256":"657067f473001b7c7b795e4967229f11a5fe64169e7ed5131bf9ce8369c9a76f"}
 {"committed_ts":"2026-12-09T05:52:24+00:00","date":"2026-12-08","first_id":4803871,"last_id":4853920,"ledger_id":"d4dd00f1","prospective":true,"row_count":50050,"sha256":"e5c4f4fbc46b3a69ac739fe23d4119782aa16e80e6eb2cd5bdb7ab9ffc2e1b4e"}
+{"committed_ts":"2026-12-10T06:51:19+00:00","date":"2026-12-09","first_id":4853921,"last_id":4903278,"ledger_id":"d4dd00f1","prospective":true,"row_count":49358,"sha256":"358d8051213e88fbd2815159d10167b15db4c9d8eea90d7646f27cc85435783c"}
