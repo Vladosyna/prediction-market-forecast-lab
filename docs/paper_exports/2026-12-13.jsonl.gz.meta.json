@@ -1,0 +1,30 @@
+{
+  "code_version": "bdf4a394ba60",
+  "schema_version": "18",
+  "generated_at": "2026-12-13T11:06:39+00:00",
+  "row_count": 2635862,
+  "fields": [
+    "condition_id",
+    "venue",
+    "category",
+    "tier",
+    "model_id",
+    "forecast_ts",
+    "p_yes",
+    "p_market_at_ts",
+    "spread_at_ts",
+    "resolved_ts",
+    "payout_yes",
+    "event_id",
+    "m3_randomized",
+    "m3_random_seed",
+    "depth_covariate",
+    "volume_24h",
+    "trades_24h",
+    "hour_utc",
+    "end_date_iso",
+    "days_to_resolution_at_ts",
+    "venue_resolved_ts"
+  ],
+  "rows_sha256": "dc677420a6ea71b8d9472ce731179b6d9950b55337e839fe42a1d38adeae165b"
+}
