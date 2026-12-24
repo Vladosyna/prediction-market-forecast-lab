@@ -198,6 +198,14 @@ def test_bootstrap_wealth_bands_shape_and_bounds():
     assert hi[1] > lo[1]
 
 
+def test_bands_at_chosen_steps_equal_the_full_band_there():
+    deltas = np.random.default_rng(3).normal(0, 0.01, 2000)
+    steps = np.array([0, 7, 1000, 1999])
+    lo, hi = bootstrap_wealth_bands(deltas, iterations=100)
+    lo_s, hi_s = bootstrap_wealth_bands(deltas, iterations=100, steps=steps)
+    assert np.array_equal(lo_s, lo[steps]) and np.array_equal(hi_s, hi[steps])
+
+
 def test_bootstrap_wealth_bands_empty_input():
     lo, hi = bootstrap_wealth_bands([])
     assert len(lo) == 0 and len(hi) == 0

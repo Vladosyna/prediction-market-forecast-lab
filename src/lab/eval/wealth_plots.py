@@ -8,6 +8,7 @@ cum_log_wealth is already additive log-space, so a plain linear axis on it
 
 from __future__ import annotations
 
+import itertools
 import logging
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,20 @@ import numpy as np
 from lab.util import PROJECT_ROOT
 
 log = logging.getLogger(__name__)
+
+# Steps at which a wealth band is evaluated: a subplot is ~600 pixels wide.
+BAND_STEPS = 600
+
+
+def _wealth_paths(conn) -> dict[tuple[str, str], np.ndarray]:
+    """(category, model_id) -> its cum_log_wealth path, streamed. The whole
+    ledger as dicts (1.37M rows on 2026-12-24) was part of what got the weekly
+    report OOM-killed."""
+    cursor = conn.execute(
+        "SELECT category, model_id, cum_log_wealth FROM wealth_ledger "
+        "ORDER BY category, model_id, id")
+    return {key: np.fromiter((r[2] for r in rows), dtype=float)
+            for key, rows in itertools.groupby(cursor, key=lambda r: (r[0], r[1]))}
 
 
 def _reports_dir(config: dict[str, Any]) -> Path:
@@ -54,23 +69,28 @@ def sleeping_expert_rankings(conn) -> list[dict[str, Any]]:
     return out
 
 
-def bootstrap_wealth_bands(deltas: list[float], iterations: int = 500, seed: int = 0
-                           ) -> tuple[np.ndarray, np.ndarray]:
+def bootstrap_wealth_bands(deltas, iterations: int = 500, seed: int = 0,
+                           steps: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
     """Permutation bootstrap ("resample forecast order" per the brief):
     shuffle the delta sequence and take the cumulative path each time,
     returning the 5th/95th percentile band per step. This targets PATH/
     drawdown uncertainty, not endpoint uncertainty -- the final sum is
     order-invariant, so resampling VALUES with replacement would be the
     wrong operation for this purpose.
+
+    `steps` (0-based) limits which steps are kept, with the same values there:
+    every path at every step was 450 MB for one series of 112,444 forecasts.
     """
     arr = np.asarray(deltas, dtype=float)
     n = len(arr)
     if n == 0:
         return np.array([]), np.array([])
     rng = np.random.default_rng(seed)
-    paths = np.empty((iterations, n))
+    if steps is None:
+        steps = np.arange(n)
+    paths = np.empty((iterations, len(steps)))
     for i in range(iterations):
-        paths[i] = np.cumsum(rng.permutation(arr))
+        paths[i] = np.cumsum(rng.permutation(arr))[steps]
     return np.quantile(paths, 0.05, axis=0), np.quantile(paths, 0.95, axis=0)
 
 
@@ -79,35 +99,31 @@ def plot_wealth_curves(conn, config: dict[str, Any]) -> Path | None:
     n_forecasts, with a bootstrap band and the null-control category
     (config universe.null_control.category, i.e. sports) styled distinctly
     as the zero-skill reference."""
-    rows = [dict(r) for r in conn.execute(
-        "SELECT model_id, category, n_forecasts, cum_log_wealth FROM wealth_ledger "
-        "ORDER BY category, model_id, id"
-    )]
-    if not rows:
+    paths = _wealth_paths(conn)
+    if not paths:
         log.warning("plot_wealth_curves: no wealth_ledger rows yet")
         return None
 
-    by_category: dict[str, dict[str, list[tuple[int, float]]]] = {}
-    for r in rows:
-        by_category.setdefault(r["category"], {}).setdefault(r["model_id"], []).append(
-            (r["n_forecasts"], r["cum_log_wealth"])
-        )
+    by_category: dict[str, dict[str, np.ndarray]] = {}
+    for (category, model_id), path in paths.items():
+        by_category.setdefault(category, {})[model_id] = path
     null_control_category = config["universe"]["null_control"]["category"]
     iterations = int(config.get("eval", {}).get("bootstrap_iterations", 500))
     categories = sorted(by_category)
 
     fig, axes = plt.subplots(1, len(categories), figsize=(5.5 * len(categories), 4.5), squeeze=False)
     for ax, cat in zip(axes[0], categories):
-        for model_id, path in sorted(by_category[cat].items()):
-            xs = [p[0] for p in path]
-            ys = [p[1] for p in path]
-            deltas = np.diff([0.0, *ys])
+        for model_id, ys in sorted(by_category[cat].items()):
+            xs = np.arange(1, len(ys) + 1)  # n_forecasts, a running count
+            deltas = np.diff(ys, prepend=0.0)
             is_null = cat == null_control_category
             label = f"{model_id} (null control)" if is_null else model_id
             ax.plot(xs, ys, "--" if is_null else "-", lw=1.5, label=label)
             if len(deltas) >= 5:
-                lo, hi = bootstrap_wealth_bands(deltas.tolist(), iterations=min(iterations, 500))
-                ax.fill_between(xs, lo, hi, alpha=0.15)
+                steps = np.unique(np.linspace(0, len(ys) - 1, BAND_STEPS).astype(int))
+                lo, hi = bootstrap_wealth_bands(deltas, iterations=min(iterations, 500),
+                                                steps=steps)
+                ax.fill_between(xs[steps], lo, hi, alpha=0.15)
         ax.axhline(0.0, color="k", lw=0.8, ls=":")
         ax.set_title(cat)
         ax.set_xlabel("n forecasts")
@@ -123,22 +139,13 @@ def plot_wealth_curves(conn, config: dict[str, Any]) -> Path | None:
 
 def plot_wealth_drawdown(conn, config: dict[str, Any]) -> Path | None:
     """Peak-to-trough drawdown per (model_id, category) on the cum_log_wealth path."""
-    rows = [dict(r) for r in conn.execute(
-        "SELECT model_id, category, cum_log_wealth FROM wealth_ledger ORDER BY model_id, category, id"
-    )]
-    if not rows:
+    paths = _wealth_paths(conn)
+    if not paths:
         return None
-    by_group: dict[tuple[str, str], list[float]] = {}
-    for r in rows:
-        by_group.setdefault((r["model_id"], r["category"]), []).append(r["cum_log_wealth"])
 
     fig, ax = plt.subplots(figsize=(7.5, 4.5))
-    for (model_id, category), path in sorted(by_group.items()):
-        peak = -float("inf")
-        dd = []
-        for v in path:
-            peak = max(peak, v)
-            dd.append(v - peak)
+    for (category, model_id), path in sorted(paths.items(), key=lambda kv: kv[0][::-1]):
+        dd = path - np.maximum.accumulate(path)
         ax.plot(range(1, len(dd) + 1), dd, lw=1.2, label=f"{model_id}/{category}")
     ax.set_title("Wealth drawdown per model/category (peak-to-trough)")
     ax.set_xlabel("step")
