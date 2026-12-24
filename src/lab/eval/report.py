@@ -275,6 +275,24 @@ Miss error sources: {{ lessons.miss_error_sources }}</p>
 """
 
 
+def _mde_by_category(pairs: list[dict]) -> dict[str, float]:
+    """Minimum detectable effect per category, and over all of them as "ALL":
+    2.8 sd / sqrt(n) of the per-cluster mean paired Brier differences.
+    Categories with fewer than two clusters are absent."""
+    diffs: dict[str, dict[str, list[float]]] = {}
+    for p in pairs:
+        d = (p["p_market_at_ts"] - p["payout_yes"]) ** 2 - (p["p_yes"] - p["payout_yes"]) ** 2
+        cluster_id = p["event_id"] or p["condition_id"]
+        for category in {"ALL", p["category"]} - {None}:
+            diffs.setdefault(category, {}).setdefault(cluster_id, []).append(d)
+    out = {}
+    for category, by_cluster in diffs.items():
+        means = np.array([np.mean(v) for v in by_cluster.values()])
+        if len(means) > 1:
+            out[category] = float(2.8 * np.std(means, ddof=1) / np.sqrt(len(means)))
+    return out
+
+
 def latest_eval_rows(conn) -> list[dict]:
     """Most recent eval_runs row per (model, window, venue, category).
 
@@ -422,25 +440,19 @@ def render_report(conn, store, config: dict[str, Any]) -> Path:
     # exactly as in run_eval, or the MDE would describe a different sample.
     from lab.eval.run import resolved_forecast_rows
     scoreable_at = now_utc_iso()
+    # One ledger read per (model, venue), split by category here (2026-12-24):
+    # a read per table row was 28 of the report's 38 minutes. The rows arrive
+    # ordered by model and venue, so only one read is ever held.
+    read_for, mde_by_category = None, {}
     for row, r in zip(skill_rows, latest_eval_rows(conn)):
         if row["window"] != "all_time":
             continue
-        venue_filter = r["venue"]
-        category_filter = None if r["category"] in (None, "ALL") else r["category"]
-        pairs = resolved_forecast_rows(
-            conn, row["model_id"], None, venue=venue_filter, category=category_filter,
-            apply_exclusions=True, scoreable_at=scoreable_at,
-        )
-        if len(pairs) < 2:
-            continue
-        diffs_by_cluster: dict[str, list[float]] = {}
-        for p in pairs:
-            d = (p["p_market_at_ts"] - p["payout_yes"]) ** 2 - (p["p_yes"] - p["payout_yes"]) ** 2
-            cluster_id = p["event_id"] or p["condition_id"]
-            diffs_by_cluster.setdefault(cluster_id, []).append(d)
-        per_cluster = np.array([np.mean(v) for v in diffs_by_cluster.values()])
-        if len(per_cluster) > 1:
-            row["mde"] = float(2.8 * np.std(per_cluster, ddof=1) / np.sqrt(len(per_cluster)))
+        if read_for != (r["model_id"], r["venue"]):
+            read_for = (r["model_id"], r["venue"])
+            mde_by_category = _mde_by_category(resolved_forecast_rows(
+                conn, r["model_id"], None, venue=r["venue"],
+                apply_exclusions=True, scoreable_at=scoreable_at))
+        row["mde"] = mde_by_category.get(r["category"] or "ALL", row["mde"])
 
     from lab.learn.pooling import effective_source_count
     from lab.learn.refit import load_active_artifact as _load_active_artifact
