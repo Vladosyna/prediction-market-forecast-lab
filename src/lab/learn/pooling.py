@@ -231,7 +231,7 @@ def _pairwise_logit_correlations_by_category(
     # used to fetchall() every forecast of every pooled model -- ~2M rows as
     # Python objects -- and hold them in a dict of dicts: the monthly learn
     # run peaked at 935 MB in this one step and was OOM-killed at its 900 MB
-    # cap, and the nightly MWU calls it once per category. Same Pearson
+    # cap. Same Pearson
     # coefficient, computed with Welford's update instead of np.corrcoef.
     cursor = conn.execute(
         """
@@ -290,14 +290,16 @@ def estimate_rho_bar_m4(conn, config: dict[str, Any], model_ids: tuple[str, ...]
 
 
 def estimate_pairwise_rho_m4(conn, config: dict[str, Any], model_ids: tuple[str, ...],
-                             category: str, min_pairs: int = 30) -> dict[tuple[str, str], float]:
-    """Per-pair Pearson correlation of logit(p_yes) for ONE category -- the
+                             min_pairs: int = 30) -> dict[str, dict[tuple[str, str], float]]:
+    """Per category, the per-pair Pearson correlation of logit(p_yes) -- the
     same matched-forecast-rows logic estimate_rho_bar_m4 uses internally,
     exposed per-pair instead of pool-averaged (Phase 14.1: a single scalar
     rho_bar can't identify which specific pair is redundant once other,
-    uncorrelated models dilute the pool-wide mean)."""
-    by_cat_pairs = _pairwise_logit_correlations_by_category(conn, model_ids, min_pairs)
-    return by_cat_pairs.get(category, {})
+    uncorrelated models dilute the pool-wide mean).
+
+    All categories from one pass over the ledger (2026-12-24): the nightly MWU
+    asked for them one at a time, and each answer read the whole ledger."""
+    return _pairwise_logit_correlations_by_category(conn, model_ids, min_pairs)
 
 
 def estimate_rho_bar_m7(conn, store, config: dict[str, Any],

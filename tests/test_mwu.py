@@ -156,8 +156,8 @@ def test_pairwise_and_mean_rho_agree_after_refactor(config):
     conn.commit()
 
     mean_rho = estimate_rho_bar_m4(conn, config, model_ids=model_ids, min_pairs_per_category=10)
-    pairwise = estimate_pairwise_rho_m4(conn, config, model_ids=model_ids, category="politics",
-                                        min_pairs=10)
+    pairwise = estimate_pairwise_rho_m4(conn, config, model_ids=model_ids,
+                                        min_pairs=10)["politics"]
     assert mean_rho["politics"] == pytest.approx(float(np.mean(list(pairwise.values()))))
     # And the m0/m1 pair should show up as clearly more correlated than the others.
     m0_m1 = pairwise.get(("m0_market", "m1_debiased"))

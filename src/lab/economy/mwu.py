@@ -88,6 +88,7 @@ def fit_mwu_weights(conn, config: dict[str, Any]) -> dict[str, Any]:
 
     artifact: dict[str, Any] = {"kind": "m4_weights", "fitted_at": now_utc_iso(),
                                 "source": "mwu", "categories": {}}
+    pairwise_by_cat = None
     for cat, members in by_cat.items():
         if len(members) < 2:
             continue
@@ -100,8 +101,10 @@ def fit_mwu_weights(conn, config: dict[str, Any]) -> dict[str, Any]:
         eta = mwu_learning_rate(len(members), t)
         raw = mwu_raw_weights(avg_log_wealth, eta)
 
-        pairwise = estimate_pairwise_rho_m4(conn, config, POOLABLE, cat)
-        clusters = cluster_correlated_models(pairwise, sorted(members), threshold=threshold)
+        if pairwise_by_cat is None:
+            pairwise_by_cat = estimate_pairwise_rho_m4(conn, config, POOLABLE)
+        clusters = cluster_correlated_models(pairwise_by_cat.get(cat, {}), sorted(members),
+                                             threshold=threshold)
         weights = clamp_weights_with_cluster_ceiling(raw, clusters, floor, ceiling)
 
         artifact["categories"][cat] = {"weights": weights, "n_resolved": total_n}
