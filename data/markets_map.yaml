@@ -4293,16 +4293,7 @@ confirmed:
     relation_type: identity
     pmxt_confidence: 0.95
   confirmed_ts: '2026-12-09T15:14:16+00:00'
-proposed:
-- condition_id: '0xe67f4d31f0eba1b009b49d7a7739b2a5f53a2d7d979a0902b465a510492c33bb'
-  question: Will 2026 be the hottest year on record?
-  venue: kalshi
-  external_id: KXGTEMP-26-P0
-  external_question: Will 2026 be the hottest year on record?
-  rationale: "Identical question text: 'Will 2026 be the hottest year on record?'\
-    \ \u2014 same event and resolution."
-  confidence: 0.95
-  proposed_ts: '2026-11-16T23:15:20+00:00'
+proposed: []
 rejected:
 - condition_id: '0x836b850fc838195374862551a36f1c8691d96ff01e58b0a071f0fc1a0e357fb1'
   question: Will LeBron James win the 2028 US Presidential Election?
@@ -4422,3 +4413,11 @@ rejected:
   rejected_ts: '2026-12-09T15:31:43+00:00'
   reason: kalshi-kalshi pair (venue-unfiltered LLM proposer, fixed 473c2c0); withdrawn
     from confirmed by the operator 2026-12-09, PAP 9.49
+- condition_id: '0xe67f4d31f0eba1b009b49d7a7739b2a5f53a2d7d979a0902b465a510492c33bb'
+  question: Will 2026 be the hottest year on record?
+  venue: kalshi
+  external_id: KXGTEMP-26-P0
+  external_question: Will 2026 be the hottest year on record?
+  rejected_ts: '2026-12-24T16:16:30+00:00'
+  reason: 'different tie rule: Polymarket resolves YES if 2026 ties the record, Kalshi
+    needs more than 1.28 C, so a tie is NO'
