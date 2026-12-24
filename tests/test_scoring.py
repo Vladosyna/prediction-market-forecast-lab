@@ -78,3 +78,49 @@ def test_honesty_tiers():
     assert honesty_tier(50) == "INSUFFICIENT DATA"
     assert honesty_tier(300) == "PRELIMINARY"
     assert honesty_tier(700) == "STANDARD"
+
+
+def _bootstrap_by_rows(diffs, clusters, iterations, statistic, seed=0):
+    """The bootstraps as they were written before 2026-12-24: rebuild the
+    resampled rows and recompute the statistic on them."""
+    unique = np.unique(clusters)
+    index = {c: np.where(clusters == c)[0] for c in unique}
+    rng = np.random.default_rng(seed)
+    out = []
+    for _ in range(iterations):
+        picked = rng.choice(unique, size=len(unique), replace=True)
+        value = statistic(np.concatenate([index[c] for c in picked]))
+        if value is not None:
+            out.append(value)
+    return out
+
+
+def test_fast_bootstraps_equal_the_row_by_row_ones():
+    """Every published interval comes from these two functions, so summing per
+    cluster must change the time they take and nothing else."""
+    from lab.eval.scoring import cluster_bootstrap_ci
+    from lab.eval.stratified import (DEFAULT_BINS, _pooled_stratified_mean, _stratum_index,
+                                     precision_weighted_skill)
+
+    rng = np.random.default_rng(7)
+    for n_clusters, n in ((5, 40), (60, 900), (150, 1500)):
+        clusters = np.array([f"c{i}" for i in rng.integers(0, n_clusters, n)])
+        p_market = np.round(rng.beta(0.6, 0.6, n).clip(0.01, 0.99), 3)
+        y = (rng.random(n) < p_market).astype(float)
+        noise = rng.normal(0, 0.05, n)
+        for p in ((p_market + noise).clip(0.01, 0.99), p_market):
+            diffs = (p_market - y) ** 2 - (p - y) ** 2
+
+            means = _bootstrap_by_rows(diffs, clusters, 200, lambda i: float(np.mean(diffs[i])))
+            assert cluster_bootstrap_ci(diffs, clusters, iterations=200) == pytest.approx(
+                (np.quantile(means, 0.025), np.quantile(means, 0.975)), abs=1e-13)
+
+            pooled = _bootstrap_by_rows(
+                diffs, clusters, 200, lambda i: _pooled_stratified_mean(
+                    diffs[i], _stratum_index(p_market[i], DEFAULT_BINS), 30, 3)[0])
+            got = precision_weighted_skill(diffs, p_market, clusters, iterations=200)
+            if got.skill_pw is None or len(pooled) < 100:
+                assert got.ci_lo is None and got.ci_hi is None
+            else:
+                assert (got.ci_lo, got.ci_hi) == pytest.approx(
+                    (np.quantile(pooled, 0.025), np.quantile(pooled, 0.975)), abs=1e-13)

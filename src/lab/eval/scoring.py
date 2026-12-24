@@ -40,6 +40,12 @@ class SkillResult:
     mde: float  # minimum detectable effect at current n (80% power, alpha=0.05)
 
 
+def cluster_sums(values: np.ndarray, clusters: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(sum of values, row count) per cluster, in np.unique's order."""
+    _, index = np.unique(clusters, return_inverse=True)
+    return np.bincount(index, weights=values), np.bincount(index)
+
+
 def cluster_bootstrap_ci(
     diffs: np.ndarray,
     clusters: np.ndarray,
@@ -51,14 +57,19 @@ def cluster_bootstrap_ci(
 
     Multiple forecasts on the same market are correlated; resampling rows
     would understate the variance.
+
+    A resample's mean needs only each cluster's sum and count, so those are
+    computed once (2026-12-24). Concatenating the rows of every picked cluster
+    2,000 times made this and its stratified twin most of a 4.6-hour nightly
+    eval. The draws are the same ones, so the interval is too, up to the order
+    in which floats are added.
     """
-    unique = np.unique(clusters)
-    by_cluster = {c: diffs[clusters == c] for c in unique}
+    sums, counts = cluster_sums(np.asarray(diffs, dtype=float), clusters)
     rng = np.random.default_rng(seed)
     means = np.empty(iterations)
     for i in range(iterations):
-        picked = rng.choice(unique, size=len(unique), replace=True)
-        means[i] = float(np.mean(np.concatenate([by_cluster[c] for c in picked])))
+        picked = rng.choice(len(sums), size=len(sums), replace=True)
+        means[i] = sums[picked].sum() / counts[picked].sum()
     return float(np.quantile(means, alpha / 2)), float(np.quantile(means, 1 - alpha / 2))
 
 
@@ -80,9 +91,9 @@ def paired_skill(
     ci_lo, ci_hi = cluster_bootstrap_ci(diffs, condition_ids, iterations=iterations)
 
     # MDE from the empirical sd of per-market mean paired differences.
-    unique = np.unique(condition_ids)
-    per_market = np.array([float(np.mean(diffs[condition_ids == c])) for c in unique])
-    n_markets = len(unique)
+    sums, counts = cluster_sums(diffs, condition_ids)
+    per_market = sums / counts
+    n_markets = len(per_market)
     sd = float(np.std(per_market, ddof=1)) if n_markets > 1 else float("nan")
     mde = 2.8 * sd / np.sqrt(n_markets) if n_markets > 1 else float("nan")
 

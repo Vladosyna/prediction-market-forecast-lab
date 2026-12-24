@@ -76,18 +76,39 @@ def _bootstrap_stratified_ci(
 ) -> tuple[float | None, float | None]:
     """Cluster-resample (mirrors scoring.cluster_bootstrap_ci's discipline),
     recomputing the full stratified pooling -- not a plain mean -- on each
-    resample."""
-    unique_clusters = np.unique(cluster_ids)
-    idx_by_cluster = {c: np.where(cluster_ids == c)[0] for c in unique_clusters}
+    resample.
+
+    `_pooled_stratified_mean` needs only each stratum's count, sum and sum of
+    squares, and those add up over clusters, so they are computed once per
+    (cluster, stratum) and a resample is a weighted sum of them (2026-12-24;
+    see scoring.cluster_bootstrap_ci). Values are centred on their stratum's
+    mean first: the variance is then not the small difference of two large
+    numbers, and a constant stratum still reaches the 1e-12 floor."""
+    _, cluster = np.unique(cluster_ids, return_inverse=True)
+    n_clusters = int(cluster.max()) + 1
+    strata = _stratum_index(p_market, bins)
+    n_bins = len(bins) - 1
+    centre = np.bincount(strata, weights=diffs, minlength=n_bins) / np.maximum(
+        np.bincount(strata, minlength=n_bins), 1)
+    d = diffs - centre[strata]
+    cell = cluster * n_bins + strata
+    count, total, squares = (
+        np.bincount(cell, weights=w, minlength=n_clusters * n_bins).reshape(n_clusters, n_bins)
+        for w in (None, d, d * d))
+    # One matrix, so a resample is one vector-matrix product.
+    cells = np.hstack([count.astype(float), total, squares])
+
     rng = np.random.default_rng(seed)
     skills: list[float] = []
     for _ in range(iterations):
-        picked = rng.choice(unique_clusters, size=len(unique_clusters), replace=True)
-        idx = np.concatenate([idx_by_cluster[c] for c in picked])
-        strata = _stratum_index(p_market[idx], bins)
-        skill_pw, _ = _pooled_stratified_mean(diffs[idx], strata, min_stratum_n, min_strata)
-        if skill_pw is not None:
-            skills.append(skill_pw)
+        picked = rng.choice(n_clusters, size=n_clusters, replace=True)
+        n, s, sq = np.split(np.bincount(picked, minlength=n_clusters).astype(float) @ cells, 3)
+        ok = n >= min_stratum_n
+        if int(ok.sum()) < min_strata:
+            continue
+        n, s, sq, c = n[ok], s[ok], sq[ok], centre[ok]
+        weights = 1.0 / np.maximum((sq - s * s / n) / (n - 1) / n, 1e-12)
+        skills.append(float(np.sum(weights * (c + s / n)) / np.sum(weights)))
     if len(skills) < iterations // 2:
         return None, None
     arr = np.array(skills)

@@ -200,7 +200,8 @@ def chunked_clv_rows(forecasts_by_model: dict[str, list[dict]], model_ids: list[
                      store: SnapshotStore, dates: list[str], horizons_hours: list[int],
                      gap_windows: list[tuple[datetime, datetime]] | None = None,
                      markets_per_chunk: int = 500) -> tuple[list[dict], int]:
-    """Per-(model, horizon) mean signed drift, scored market-chunk by market-chunk.
+    """Per-(model, horizon) mean signed drift, scored one target day and one
+    market chunk at a time.
 
     Exactly the numbers a single all-markets pass gives -- a forecast's drift
     reads only its OWN market's snapshots (`_mid_at` is keyed by
@@ -212,29 +213,51 @@ def chunked_clv_rows(forecasts_by_model: dict[str, list[dict]], model_ids: list[
     report child from ~260MB to ~800MB, the index build never finished, and
     every render from 2026-09-20 was OOM-killed at that exact phase.
 
+    By target day as well since 2026-12-24. A chunk of 500 markets still read
+    every date ANY forecast needed, and the sparse models' last 2,000 forecasts
+    reach back months, so the read kept growing with the archive: 1,158MB on
+    12-13, OOM-killed at 1,273MB on 12-20. `_mid_at` looks at most 3 hours
+    either side of ts + horizon, so a forecast's target day and its neighbours
+    are all it can read -- the rule clv_validity_check already follows.
+
     Returns (rows in model_ids x horizons_hours order, total dropped_for_gap).
     """
-    all_cids = sorted({f["condition_id"] for fs in forecasts_by_model.values() for f in fs})
+    available = set(dates)
+    # target day -> (model, horizon) -> forecasts
+    by_day: dict[str, dict[tuple[str, int], list[dict]]] = {}
+    for model_id in model_ids:
+        for f in forecasts_by_model.get(model_id, []):
+            ts = datetime.fromisoformat(f["ts"])
+            if ts.tzinfo is None:
+                ts = ts.replace(tzinfo=timezone.utc)
+            for h in horizons_hours:
+                by_day.setdefault(utc_date_str(ts + timedelta(hours=h)), {}).setdefault(
+                    (model_id, h), []).append(f)
+
     totals: dict[tuple[str, int], list[float]] = {}
     dropped = 0
-    for start in range(0, len(all_cids), max(1, markets_per_chunk)):
-        chunk = set(all_cids[start:start + markets_per_chunk])
-        frame = store.read_range(dates, columns=CLV_SNAPSHOT_COLUMNS, condition_ids=chunk)
-        index = build_mid_index(frame)
-        del frame
-        for model_id in model_ids:
-            in_chunk = [f for f in forecasts_by_model.get(model_id, [])
-                        if f["condition_id"] in chunk]
-            if not in_chunk:
-                continue
-            for horizon, stats in clv_drift(in_chunk, store, horizons_hours,
-                                            gap_windows=gap_windows, mid_index=index).items():
-                dropped += stats.get("dropped_for_gap", 0)
+    for day in sorted(by_day):
+        groups = by_day[day]
+        d = datetime.fromisoformat(day)
+        near = [x for x in (utc_date_str(d + timedelta(days=k)) for k in (-1, 0, 1))
+                if x in available]
+        cids = sorted({f["condition_id"] for fs in groups.values() for f in fs})
+        for start in range(0, len(cids), max(1, markets_per_chunk)):
+            chunk = set(cids[start:start + markets_per_chunk])
+            index = build_mid_index(store.read_range(
+                near, columns=CLV_SNAPSHOT_COLUMNS, condition_ids=chunk))
+            for (model_id, horizon), fs in groups.items():
+                in_chunk = [f for f in fs if f["condition_id"] in chunk]
+                if not in_chunk:
+                    continue
+                stats = clv_drift(in_chunk, store, [horizon], gap_windows=gap_windows,
+                                  mid_index=index)[horizon]
+                dropped += stats["dropped_for_gap"]
                 if stats["n"]:
                     acc = totals.setdefault((model_id, horizon), [0.0, 0])
                     acc[0] += stats["mean_signed_drift"] * stats["n"]
                     acc[1] += stats["n"]
-        del index
+            del index
     rows = []
     for model_id in model_ids:
         for horizon in horizons_hours:
