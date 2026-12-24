@@ -203,7 +203,14 @@ def _bounded(router, timeout_s: float = LOOKUP_TIMEOUT_S):
 
     def call_api_bounded(*args, **kwargs):
         kwargs.setdefault("_request_timeout", timeout_s)
-        return call_api(*args, **kwargs)
+        response = call_api(*args, **kwargs)
+        # The Router feeds whatever comes back to json.loads. In December 2026
+        # the service answered every request with an HTML 503 page, and two
+        # weeks of runs logged "JSONDecodeError" instead of the outage.
+        status = getattr(response, "status", None)
+        if isinstance(status, int) and status >= 500:
+            raise RuntimeError(f"pmxt answered HTTP {status}")
+        return response
 
     api_client.call_api = call_api_bounded
     return router

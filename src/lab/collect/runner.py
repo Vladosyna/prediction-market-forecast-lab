@@ -50,6 +50,7 @@ from lab.collect.kalshi_collector import (
 )
 from lab.collect.manifold_collector import sync_manifold_markets
 from lab.collect.metaculus_collector import snapshot_metaculus, watch_metaculus_resolutions
+from lab.collect.ops_alarms import RoundTally, update_ops_alarms
 from lab.collect.resolutions import watch_resolutions
 from lab.collect.snapshots import snapshot_markets, snapshot_tier, tracked_markets_by_ids
 from lab.collect.universe import sync_universe
@@ -924,6 +925,7 @@ def _register_health_check(
     """Hourly liveness check: restart overdue analytics services and a stalled
     collector immediately upon detection."""
     minutes = config.get("schedule", {}).get("health_check_interval_minutes", 60)
+    tally = RoundTally().listen(scheduler)
 
     async def health_check() -> None:
         if is_paused(config):
@@ -934,6 +936,11 @@ def _register_health_check(
             await asyncio.to_thread(_update_nightly_alarm, config)
         except Exception:
             log.exception("health-check: nightly alarm update failed")
+        try:
+            await asyncio.to_thread(update_ops_alarms, config, tally,
+                                    _control_max_ages(config)["report"])
+        except Exception:
+            log.exception("health-check: ops alarm update failed")
         restarted = await _run_overdue_services(config, actx)
         collector_recovered = await _check_collector_liveness(config, ctx)
         log.info("health-check complete",

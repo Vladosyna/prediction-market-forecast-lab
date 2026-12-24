@@ -774,3 +774,42 @@ def test_export_is_streamed_gzip_and_replaces_the_plain_file(tmp_path):
     sync_export(results, conn)
     assert gz.read_bytes() == first
     conn.close()
+
+
+def test_mirrored_snapshots_are_links_and_survive_a_rewrite(tmp_path):
+    """The two trees share a disk. A link costs nothing, and because the store
+    replaces files instead of editing them, the mirrored day keeps the bytes it
+    was linked with until the next sync."""
+    import os
+
+    from lab.publish import sync_snapshots
+
+    src = tmp_path / "snapshots"
+    day = src / "date=2026-01-01"
+    day.mkdir(parents=True)
+    (day / "a.parquet").write_bytes(b"first")
+    results = tmp_path / "results"
+    results.mkdir()
+    sync_snapshots(results, src)
+    mirrored = next(results.rglob("a.parquet"))
+    assert os.path.samefile(day / "a.parquet", mirrored)
+
+    replacement = day / "a.tmp"
+    replacement.write_bytes(b"second, longer")
+    os.replace(replacement, day / "a.parquet")
+    assert mirrored.read_bytes() == b"first"
+    sync_snapshots(results, src)
+    assert mirrored.read_bytes() == b"second, longer"
+    assert [p.name for p in mirrored.parent.iterdir()] == ["a.parquet"]
+
+
+def test_mirroring_falls_back_to_copies_across_filesystems(tmp_path, monkeypatch):
+    from lab import publish
+
+    def refuse(src, dst):
+        raise OSError("cross-device link")
+
+    monkeypatch.setattr(publish.os, "link", refuse)
+    (tmp_path / "a").write_bytes(b"x")
+    publish._link_or_copy(tmp_path / "a", tmp_path / "b")
+    assert (tmp_path / "b").read_bytes() == b"x"

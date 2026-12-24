@@ -22,6 +22,7 @@ from typing import Any
 from lab.util import PROJECT_ROOT, now_utc, now_utc_iso
 
 import logging
+import os
 
 log = logging.getLogger(__name__)
 
@@ -361,10 +362,30 @@ def sync_bootstrap(results_dir: Path, bootstrap_dir: Path) -> int:
     return copied
 
 
+def _link_or_copy(src: Path, dst: Path) -> None:
+    """`dst` becomes a hard link to `src`, or a copy across filesystems.
+    Replaced atomically, so a commit never sees it missing or half-written."""
+    tmp = dst.with_name(dst.name + ".tmp")
+    tmp.unlink(missing_ok=True)
+    try:
+        os.link(src, tmp)
+    except OSError:
+        shutil.copy2(src, tmp)
+    os.replace(tmp, dst)
+
+
 def sync_snapshots(results_dir: Path, snapshots_dir: Path) -> int:
     """Mirror new/changed parquet partitions. Older date partitions are
-    immutable once written, so this is normally a cheap incremental copy;
-    only today's in-progress partition is re-copied on size/mtime change."""
+    immutable once written, so this is normally a cheap incremental pass;
+    only today's in-progress partition changes.
+
+    Hard links, not copies, where the filesystem allows (2026-12-24): the two
+    trees sit on one disk, and the duplicate archive had reached 5.3GB of a
+    50GB disk that was filling at ~240MB a day. Safe because a snapshot file is
+    never modified in place -- SnapshotStore.append writes a new file and
+    renames it over the old one -- so a mirrored file keeps the content it was
+    linked with until this function replaces it. The copy that protects against
+    losing the host is the pushed commit, not this tree."""
     if not snapshots_dir.exists():
         return 0
     dst_root = results_dir / "data" / "snapshots"
@@ -377,7 +398,7 @@ def sync_snapshots(results_dir: Path, snapshots_dir: Path) -> int:
             if src_stat.st_size == dst_stat.st_size and src_stat.st_mtime <= dst_stat.st_mtime:
                 continue
         dst_file.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src_file, dst_file)
+        _link_or_copy(src_file, dst_file)
         copied += 1
     return copied
 

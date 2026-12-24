@@ -201,3 +201,71 @@ def test_nightly_alarm_raised_without_a_complete_bundle_and_cleared_after(config
     assert _update_nightly_alarm(config) is None
     assert "nightly" not in active_alarms(conn)
     conn.close()
+
+
+def test_ops_alarms_raise_and_clear(config, monkeypatch):
+    """2026-12-24: a filling disk, a dead weekly report and a run of skipped
+    Kalshi rounds were each found by an audit and not by the monitor."""
+    from collections import namedtuple
+    from datetime import timedelta
+
+    from apscheduler.events import (EVENT_JOB_MAX_INSTANCES, EVENT_JOB_MISSED,
+                                    EVENT_JOB_SUBMITTED)
+
+    from lab.collect import ops_alarms
+    from lab.heartbeat import active_alarms
+    from lab.schedule_state import record_job_run
+    from lab.store import db
+    from lab.util import now_utc
+
+    usage = namedtuple("usage", "total used free")
+    free = [5]
+    monkeypatch.setattr(ops_alarms.shutil, "disk_usage",
+                        lambda p: usage(100 * 2**30, 0, free[0] * 2**30))
+    tally = ops_alarms.RoundTally()
+    now = now_utc()
+    for i in range(20):
+        # half the liquid firings find the previous round still running
+        tally.add("snap", EVENT_JOB_MAX_INSTANCES if i % 2 else EVENT_JOB_SUBMITTED, now)
+        tally.add("fine", EVENT_JOB_SUBMITTED, now)
+    # a misfire is reported on top of its own submission: one firing, dropped
+    for _ in range(15):
+        tally.add("late", EVENT_JOB_SUBMITTED, now)
+        tally.add("late", EVENT_JOB_MISSED, now)
+    assert tally.skipped_shares(now) == {"snap": (10, 20), "fine": (0, 20), "late": (15, 15)}
+
+    active = ops_alarms.update_ops_alarms(config, tally, 192)
+    assert set(active) == {"disk", "report", "rounds"}
+    assert "snap 10/20" in active["rounds"] and "late 15/15" in active["rounds"]
+    assert "fine" not in active["rounds"]
+    conn = db.connect(config["storage"]["db_path"])
+    assert set(active_alarms(conn)) == {"disk", "report", "rounds"}
+
+    free[0] = 50
+    record_job_run(config, "report")
+    assert tally.skipped_shares(now + timedelta(hours=7)) == {}      # the window moved on
+    assert ops_alarms.update_ops_alarms(config, tally, 192) == {}
+    assert active_alarms(conn) == {}
+    conn.close()
+
+
+def test_the_tally_hears_a_real_scheduler():
+    """A round longer than its interval must show up as skipped firings."""
+    from apscheduler.schedulers.asyncio import AsyncIOScheduler
+
+    from lab.collect.ops_alarms import RoundTally
+
+    async def slow_round():
+        await asyncio.sleep(0.5)
+
+    async def drive():
+        scheduler = AsyncIOScheduler(timezone="UTC")
+        tally = RoundTally().listen(scheduler)
+        scheduler.add_job(slow_round, "interval", seconds=0.1, max_instances=1)
+        scheduler.start()
+        await asyncio.sleep(1.2)
+        scheduler.shutdown(wait=False)
+        return tally.skipped_shares()
+
+    dropped, due = asyncio.run(drive())["test_the_tally_hears_a_real_scheduler.<locals>.slow_round"]
+    assert due > dropped > 0

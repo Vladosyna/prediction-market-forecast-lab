@@ -171,3 +171,15 @@ def test_a_cluster_becomes_a_candidate_with_the_kalshi_outcomes():
     assert cand["poly_condition_id"] == "0xabc" and cand["kalshi_ticker"] == "KXWIN-26-X"
     assert cand["kalshi_outcomes"] == ["X", "Not X"] and cand["confidence"] == 0.95
     assert scan._candidate(SimpleNamespace(confidence=0.9, markets=[poly]), "now") is None
+
+
+def test_a_server_error_is_reported_as_one_and_not_as_bad_json():
+    scan = _load()
+
+    class ApiClient:
+        def call_api(self, method, url, _request_timeout=None):
+            return SimpleNamespace(status=503, data=b"<html>503 Server Error</html>")
+
+    router = scan._bounded(SimpleNamespace(_api_client=ApiClient()), 15)
+    with pytest.raises(RuntimeError, match="HTTP 503"):
+        router._api_client.call_api("GET", "https://example.invalid/v0/x")
