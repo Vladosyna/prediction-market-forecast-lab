@@ -110,6 +110,12 @@ def confirmed_by_condition(data: dict[str, Any]) -> dict[str, list[dict[str, Any
     return out
 
 
+def rejected_pairs(data: dict[str, Any]) -> set[tuple[str, str, str]]:
+    """(condition_id, venue, external_id) a human has turned down. Keyed by the
+    pair, not the market: a wrong counterpart must not block the right one."""
+    return {(e["condition_id"], e["venue"], e["external_id"]) for e in data.get("rejected") or []}
+
+
 def confirm_match(data: dict[str, Any], condition_id: str, venue: str,
                   external_id: str | None = None) -> bool:
     """Move a proposed entry into confirmed, or (external_id given) confirm a
@@ -615,6 +621,7 @@ def propose_matches(conn, config: dict[str, Any], kalshi_candidates, llm,
 
     data = load_markets_map(markets_map_path)
     already = {(e["condition_id"], e["venue"]) for e in data.get("confirmed", []) + data.get("proposed", [])}
+    rejected = rejected_pairs(data)
 
     cats = config["universe"]["priority_categories"]
     top_k = int(config["cross_venue"]["propose_top_k"])
@@ -669,7 +676,8 @@ def propose_matches(conn, config: dict[str, Any], kalshi_candidates, llm,
         # options (kalshi_candidates is keyed by our internal category, see
         # kalshi_propose_candidates).
         cat_candidates = kalshi_candidates.get(m["category"], [])
-        candidates = [{"external_id": k.ticker, "title": k.title or ""} for k in cat_candidates]
+        candidates = [{"external_id": k.ticker, "title": k.title or ""} for k in cat_candidates
+                      if (m["condition_id"], "kalshi", k.ticker) not in rejected]
         if not candidates:
             continue
         text, _usage = llm.complete(
@@ -796,6 +804,7 @@ def verify_pmxt_candidates(conn, config: dict[str, Any], llm,
 
     data = load_markets_map(markets_map_path)
     already = {(e["condition_id"], e["venue"]) for e in data.get("confirmed", []) + data.get("proposed", [])}
+    rejected = rejected_pairs(data)
 
     proposals: list[dict[str, Any]] = []
     got_through = len(candidates)
@@ -803,6 +812,8 @@ def verify_pmxt_candidates(conn, config: dict[str, Any], llm,
         condition_id = c.get("poly_condition_id")
         kalshi_ticker = c.get("kalshi_ticker")
         if not condition_id or not kalshi_ticker or (condition_id, "kalshi") in already:
+            continue
+        if (condition_id, "kalshi", kalshi_ticker) in rejected:
             continue
         row = conn.execute(
             "SELECT question, description FROM markets WHERE condition_id = ?", (condition_id,)

@@ -707,6 +707,38 @@ def test_propose_matches_skips_already_proposed_pair(config, tmp_path):
     conn.close()
 
 
+def test_a_rejected_pair_is_not_proposed_again_but_another_counterpart_is(config, tmp_path):
+    """Until 2026-12-24 both proposers looked only at confirmed and proposed
+    pairs, so a pair a human had turned down came back on the next run."""
+    conn = db.connect(config["storage"]["db_path"])
+    _insert_market(conn)
+    map_path, cand_path = tmp_path / "markets_map.yaml", tmp_path / "pmxt_candidates.json"
+    turned_down = {"confirmed": [], "proposed": [], "rejected": [
+        {"condition_id": "0x1", "venue": "kalshi", "external_id": "FEDMAR", "reason": "ties"}]}
+
+    def scan(ticker):
+        save_markets_map(turned_down, map_path)
+        cand_path.write_text(json.dumps([{
+            "poly_condition_id": "0x1", "poly_question": "Will the Fed cut rates in March?",
+            "kalshi_ticker": ticker, "kalshi_title": "Fed cuts in March",
+            "relation_type": "identity", "confidence": 0.9}]), encoding="utf-8")
+        llm = FakeLlm({"match": True, "confidence": 0.9, "rationale": "x"})
+        return [p["external_id"] for p in verify_pmxt_candidates(
+            conn, config, llm, candidates_path=cand_path, markets_map_path=map_path)]
+
+    def propose(*tickers):
+        save_markets_map(turned_down, map_path)
+        llm = FakeLlm({"matches": [{"external_id": t, "confidence": 0.9, "rationale": "x"}
+                                   for t in tickers]})
+        return [p["external_id"] for p in propose_matches(
+            conn, config, {"economics": [FakeKalshiCandidate(t, "Fed cuts in March") for t in tickers]},
+            llm, markets_map_path=map_path)]
+
+    assert scan("FEDMAR") == [] and scan("FEDMAR-T0") == ["FEDMAR-T0"]
+    assert propose("FEDMAR") == [] and propose("FEDMAR", "FEDMAR-T0") == ["FEDMAR-T0"]
+    conn.close()
+
+
 def test_load_pmxt_candidates_missing_file_returns_empty(tmp_path):
     assert load_pmxt_candidates(tmp_path / "does_not_exist.json") == []
 
