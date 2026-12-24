@@ -506,7 +506,7 @@ venues:
     # was skipped, and at the 02:00 freeze on 09-30 the whole liquid tier was
     # 3 seconds past guardrail 13's 15-minute bound.
     # 3 -> 1 on 2026-12-24: ladders now come 100 to a request, so every market's
-    # is refreshed every round again for ~26 requests instead of ~840.
+    # is refreshed every round again, for 43 requests at 4,268 liquid markets.
     ladder_every_n_rounds: 1
     # In-flight requests per round. The TokenBucket still caps the RATE, so
     # guardrail 8 holds regardless -- this only decides how much of the

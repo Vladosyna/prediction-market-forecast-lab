@@ -35,16 +35,19 @@ class TokenBucket:
         self._updated = time.monotonic()
         self._lock = asyncio.Lock()
 
-    async def acquire(self) -> None:
+    async def acquire(self, cost: float = 1.0) -> None:
+        """Wait for `cost` tokens. A cost above the burst waits for a full
+        bucket, since the bucket can never hold more."""
+        cost = min(cost, self.capacity)
         async with self._lock:
             while True:
                 now = time.monotonic()
                 self._tokens = min(self.capacity, self._tokens + (now - self._updated) * self.rate)
                 self._updated = now
-                if self._tokens >= 1.0:
-                    self._tokens -= 1.0
+                if self._tokens >= cost:
+                    self._tokens -= cost
                     return
-                await asyncio.sleep((1.0 - self._tokens) / self.rate)
+                await asyncio.sleep((cost - self._tokens) / self.rate)
 
 
 def describe_error(exc: BaseException) -> str:
@@ -78,8 +81,10 @@ class BaseClient:
         stop=stop_after_attempt(5),
         reraise=True,
     )
-    async def get_json(self, path: str, params: dict[str, Any] | None = None) -> Any:
-        await self._bucket.acquire()
+    async def get_json(self, path: str, params: dict[str, Any] | None = None,
+                       cost: float = 1.0) -> Any:
+        """`cost` is what the venue charges for this request, in ordinary requests."""
+        await self._bucket.acquire(cost)
         resp = await self._client.get(path, params=params)
         resp.raise_for_status()
         return resp.json()

@@ -101,6 +101,15 @@ class KalshiMarket(BaseModel):
         return None
 
 
+# What the venue charges for market objects fetched by ticker, measured from the
+# `x-ratelimit-*` headers of refused requests on 2026-12-24: the allowance is
+# 200 tokens a second and at most 600 at once, an ordinary request costs 10, and
+# 100 tickers cost 100. A bulk request is therefore ten requests to the limiter.
+# Counted as one, 8 a second asked for four times the allowance; the venue began
+# refusing them on 2026-12-20. Order books cost 10 for a hundred.
+TICKERS_PER_REQUEST_COST = 10
+
+
 def _parse_book(ticker: str, book: dict) -> "OrderBook":
     """Kalshi's two bid ladders as one `OrderBook` -- see KalshiClient.orderbook."""
     from lab.api.clob import BookLevel, OrderBook
@@ -201,7 +210,7 @@ class KalshiClient(BaseClient):
     async def _markets_at(self, path: str, tickers: list[str]) -> dict[str, KalshiMarket]:
         raw = await self.get_json(path, params={
             "tickers": ",".join(tickers), "limit": len(tickers),
-        })
+        }, cost=max(1.0, len(tickers) / TICKERS_PER_REQUEST_COST))
         out: dict[str, KalshiMarket] = {}
         for item in (raw.get("markets", []) if isinstance(raw, dict) else []):
             try:

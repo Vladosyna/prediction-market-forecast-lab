@@ -759,10 +759,11 @@ def test_bulk_endpoints_ask_the_way_the_venue_answers():
     from lab.api.http import TokenBucket
     from lab.api.kalshi import KalshiClient
 
-    asked = []
+    asked, costs = [], []
 
-    async def fake_get(path, params=None):
+    async def fake_get(path, params=None, cost=1.0):
         asked.append((path, params))
+        costs.append(cost)
         if path.endswith("orderbooks"):
             return {"orderbooks": [{"ticker": "A", "orderbook_fp": {
                 "yes_dollars": [["0.4000", "10.00"]], "no_dollars": [["0.5500", "20.00"]]}}]}
@@ -773,6 +774,8 @@ def test_bulk_endpoints_ask_the_way_the_venue_answers():
         client = KalshiClient(TokenBucket(rate=100, burst=100))
         client.get_json = fake_get
         try:
+            await client.markets_by_tickers([str(i) for i in range(100)])
+            asked.clear()
             return (await client.orderbooks_by_tickers(["A", "B"]),
                     await client.historical_markets_by_tickers(["A", "B"]))
         finally:
@@ -781,6 +784,7 @@ def test_bulk_endpoints_ask_the_way_the_venue_answers():
     books, markets = asyncio.run(drive())
     assert asked == [("/markets/orderbooks", {"tickers": ["A", "B"]}),
                      ("/historical/markets", {"tickers": "A,B", "limit": 2})]
+    assert costs == [10.0, 1.0, 1.0], "100 markets are charged as ten requests, 100 books as one"
     assert set(books) == {"A"}
     assert books["A"].best_bid == pytest.approx(0.40)
     assert books["A"].best_ask == pytest.approx(0.45), "a NO bid at 0.55 offers YES at 0.45"
@@ -826,3 +830,22 @@ def test_archived_and_fractional_settlements_leave_the_watchers_queue(tmp_path):
     conn.commit()
     assert {r["venue_native_id"] for r in unresolved_kalshi_markets(conn)} == {"GONE", "BUSY"}
     conn.close()
+
+
+def test_the_token_bucket_charges_the_cost_of_a_request():
+    """2026-12-20..24: a bulk request counted as one while the venue charged ten,
+    so a limiter set below the allowance let through four times it."""
+    import time
+
+    from lab.api.http import TokenBucket
+
+    async def drive(cost, n):
+        bucket = TokenBucket(rate=100, burst=10)
+        started = time.monotonic()
+        for _ in range(n):
+            await bucket.acquire(cost)
+        return time.monotonic() - started
+
+    assert asyncio.run(drive(1, 10)) < 0.05                 # the burst, at once
+    assert 0.18 <= asyncio.run(drive(10, 3)) < 0.6          # 30 tokens less the burst
+    assert asyncio.run(drive(50, 2)) < 1.0, "a cost above the burst must not wait forever"
