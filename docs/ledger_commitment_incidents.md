@@ -108,3 +108,45 @@ exists to make detectable.
   again.
 - `lab verify-ledger` makes the check runnable. The prose-only procedure is
   why this sat unnoticed for two weeks: nothing was executing it.
+
+---
+
+## 2026-10-28 → 2026-12-07: fifteen dates the verifier wrongly rejected
+
+**Status: a defect in the verifier, fixed 2026-12-24. No record in
+`ledger_commitments.jsonl` and no forecast row was changed.**
+
+### What a verifier saw
+
+Before the fix, `lab verify-ledger` reported 15 dates with no valid
+commitment: 2026-10-28, 10-29, 10-31, 11-01, 11-21, 11-22, 11-23, 11-30 and
+12-01 through 12-07. In exactly these records `last_id - first_id + 1` is
+larger than `row_count`; in every other record the two are equal. That can be
+checked from the file alone.
+
+### What happened
+
+In that period the nightly forecast pass often ran for many hours (PAP 9.48).
+A pass freezes its timestamp when it starts, so one that crossed midnight kept
+writing rows dated the closing day while rows of the new day were already being
+written. The two days' ids interleave, and each day's id range contains some
+rows of the other.
+
+A commitment hashes the rows **of its date** and records their first and last
+id. The verifier re-read **every** row in that id range, so for these dates it
+hashed the neighbouring day's rows as well and could not match.
+
+### The fix, and why it does not weaken the check
+
+The verifier now reads the rows in the record's id range **that carry the
+record's date**: the set that was hashed when the commitment was made. The
+count and the digest must still match exactly, so an edited, added, removed or
+re-dated row in the set still fails. Rows of the neighbouring day are covered
+by that day's own commitment. The anchor to the id range stays, so a row that
+arrives later for a committed date still cannot change what was committed.
+
+With the fix all 15 digests, as published at the time, match both the live
+database and a database rebuilt from the backup.
+
+It was found by the restore drill of 2026-12-24, which runs this check. The
+command itself is not scheduled, so nothing had reported it earlier.

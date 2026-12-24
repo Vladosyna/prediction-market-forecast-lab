@@ -79,11 +79,16 @@ def _query_day(conn: sqlite3.Connection, date_str: str) -> list[sqlite3.Row]:
     ).fetchall()
 
 
-def _query_id_range(conn: sqlite3.Connection, first_id: int, last_id: int) -> list[sqlite3.Row]:
+def _query_committed(conn: sqlite3.Connection, record: dict[str, Any]) -> list[sqlite3.Row]:
+    """The rows a commitment covers: its date's rows inside its id range. A
+    pass that runs past midnight writes the closing day's rows among the next
+    day's, so a range can hold both days' (15 dates, 2026-10-28..12-07); each
+    is covered by its own day's commitment."""
     cols = ", ".join(_FORECAST_COLUMNS)
     return conn.execute(
-        f"SELECT {cols} FROM forecasts WHERE id BETWEEN ? AND ? ORDER BY id",
-        (first_id, last_id),
+        f"SELECT {cols} FROM forecasts "
+        "WHERE id BETWEEN ? AND ? AND substr(ts, 1, 10) = ? ORDER BY id",
+        (record["first_id"], record["last_id"], record["date"]),
     ).fetchall()
 
 
@@ -168,7 +173,7 @@ def verify_commitment(conn: sqlite3.Connection, record: dict[str, Any]) -> bool:
         return len(_query_day(conn, record["date"])) == 0 and record["sha256"] == _hash_rows([])
     if record["first_id"] is None or record["last_id"] is None:
         return False
-    rows = _query_id_range(conn, record["first_id"], record["last_id"])
+    rows = _query_committed(conn, record)
     if len(rows) != record["row_count"]:
         return False
     return _hash_rows(rows) == record["sha256"]

@@ -231,6 +231,25 @@ def test_verify_commitment_fails_after_row_tampered(conn, tmp_path):
     assert lc.verify_commitment(conn, records[0]) is False
 
 
+def test_days_whose_rows_interleave_both_verify(conn, tmp_path, monkeypatch):
+    """A pass running past midnight writes day 1's rows after day 2's first
+    ones, so each day's id range holds rows of the other."""
+    d1, d2 = _iso(TODAY - timedelta(days=2)), _iso(TODAY - timedelta(days=1))
+    for i, ts in enumerate((d1, d2, d1, d2)):
+        _seed(conn, ts, condition_id=f"0x{i}")
+    conn.commit()
+    ledger_path = tmp_path / "ledger_commitments.jsonl"
+    monkeypatch.setattr(lc, "now_utc", lambda: FIXED_NOW - timedelta(days=1))
+    first = lc.commit_pending_days(conn, ledger_path)
+    monkeypatch.setattr(lc, "now_utc", lambda: FIXED_NOW)
+    records = first + lc.commit_pending_days(conn, ledger_path)
+    assert [r["row_count"] for r in records] == [2, 2]
+    assert all(lc.verify_commitment(conn, r) for r in records)
+
+    _raw_tamper(tmp_path, records[0]["last_id"], 0.9123)
+    assert [lc.verify_commitment(conn, r) for r in records] == [False, True]
+
+
 def test_verify_commitment_detects_added_row_on_previously_zero_day(conn, tmp_path):
     ledger_path = tmp_path / "ledger_commitments.jsonl"
     records = lc.commit_pending_days(conn, ledger_path)  # commits TODAY-1 with 0 rows
