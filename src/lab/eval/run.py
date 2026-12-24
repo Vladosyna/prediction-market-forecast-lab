@@ -360,9 +360,9 @@ def evaluate_model(
                                venue, category, skill_pw, skill_pw_ci_lo, skill_pw_ci_hi,
                                n_strata_pw, cs_lo, cs_hi, cs_covers_zero, n_event_clusters,
                                rps, rps_market, net_growth, net_growth_cs_lo,
-                               net_growth_cs_hi, net_bet_share)
+                               net_growth_cs_hi, net_bet_share, mde)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                ?, ?, ?, ?)
+                ?, ?, ?, ?, ?)
         """,
         (now_utc_iso(), model_id, window_label, result.n, result.brier_model,
          result.brier_market, result.skill, result.skill_ci_lo, result.skill_ci_hi,
@@ -371,7 +371,8 @@ def evaluate_model(
          stratified.n_strata, cs.lo, cs.hi, int(cs.covers_zero), result.n_markets,
          rps_result.rps_model if rps_result else None,
          rps_result.rps_market if rps_result else None,
-         float(np.mean(per_cluster_growth)), net_cs.lo, net_cs.hi, float(np.mean(bet))),
+         float(np.mean(per_cluster_growth)), net_cs.lo, net_cs.hi, float(np.mean(bet)),
+         result.mde),
     )
     # Commit this row now (2026-09-25). run_eval used to commit once per
     # MODEL, which meant the write transaction opened by this INSERT stayed

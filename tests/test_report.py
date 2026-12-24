@@ -29,28 +29,3 @@ def test_report_withholds_precorrection_kalshi_results(tmp_path):
     assert ("m1_debiased", "polymarket") in got        # same age, unaffected venue
     assert ("m0_market", "kalshi") in got              # recomputed, shown
     conn.close()
-
-
-def test_mde_is_per_category_and_clustered_by_event():
-    import numpy as np
-    import pytest
-
-    from lab.eval.report import _mde_by_category
-
-    def pair(cid, category, event, p_yes, y):
-        return {"condition_id": cid, "category": category, "event_id": event,
-                "p_yes": p_yes, "p_market_at_ts": 0.5, "payout_yes": y}
-
-    rows = [pair("a", "economics", "E", 0.6, 1.0), pair("b", "economics", "E", 0.7, 1.0),
-            pair("c", "economics", None, 0.4, 1.0), pair("d", "weather", None, 0.9, 1.0),
-            pair("e", None, None, 0.2, 0.0)]
-    gain = {r["condition_id"]: 0.25 - (r["p_yes"] - r["payout_yes"]) ** 2 for r in rows}
-    event_mean = (gain["a"] + gain["b"]) / 2
-
-    def expected(values):
-        return 2.8 * np.std(values, ddof=1) / np.sqrt(len(values))
-
-    got = _mde_by_category(rows)
-    assert got["economics"] == pytest.approx(expected([event_mean, gain["c"]]))
-    assert got["ALL"] == pytest.approx(expected([event_mean, gain["c"], gain["d"], gain["e"]]))
-    assert set(got) == {"economics", "ALL"}, "one cluster has no spread to measure"

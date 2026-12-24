@@ -20,7 +20,7 @@ from lab.util import PROJECT_ROOT, now_utc_iso
 # "16" adds resolutions.venue_resolved_ts (2026-09-25).
 # "17" adds eval_runs' net-of-cost columns (2026-09-30, PAP 9.41).
 # "18" adds idx_forecasts_condition_model_ts (2026-12-07); see SCHEMA.
-SCHEMA_VERSION = "19"
+SCHEMA_VERSION = "20"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -681,6 +681,18 @@ def migrate_net_of_cost_growth(conn: sqlite3.Connection) -> dict[str, bool]:
     return added
 
 
+def migrate_eval_mde(conn: sqlite3.Connection) -> dict[str, bool]:
+    """Keep the minimum detectable effect each eval row already computes
+    (2026-12-24, schema 20). It was dropped, and the weekly report re-read the
+    ledger, 28 GB from disk, to work it out again. Nullable; earlier rows stay
+    NULL."""
+    added = not _column_exists(conn, "eval_runs", "mde")
+    if added:
+        conn.execute("ALTER TABLE eval_runs ADD COLUMN mde REAL")
+    conn.commit()
+    return {"mde": added}
+
+
 def migrate_nonbinary_payout(conn: sqlite3.Connection) -> dict[str, bool]:
     """What YES paid on a market that settled at a FRACTION (2026-12-24, schema 19).
 
@@ -819,6 +831,7 @@ def _apply_schema_and_migrations(conn: sqlite3.Connection) -> None:
     migrate_venue_resolved_ts(conn)
     migrate_net_of_cost_growth(conn)
     migrate_nonbinary_payout(conn)
+    migrate_eval_mde(conn)
     conn.execute(
         "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)", (SCHEMA_VERSION,)
     )

@@ -692,3 +692,32 @@ def test_an_as_of_run_is_the_same_whenever_it_is_run(config):
     assert n("all_time_asof_20270131") == 2
     assert n("confirmatory") == 0, "an as-of run never writes a nightly-labelled row"
     conn.close()
+
+
+def test_the_minimum_detectable_effect_is_kept_with_its_row(config):
+    """The report prints it beside every skill number. Until 2026-12-24 eval
+    computed it, dropped it, and the report re-read the whole ledger for it."""
+    import numpy as np
+
+    conn = db.connect(config["storage"]["db_path"])
+    ts, _ = _matured()
+    _seed(conn, "0xa", "polymarket", "economics")
+    _seed(conn, "0xb", "polymarket", "economics")
+    db.append_forecast(conn, {"ts": ts, "condition_id": "0xb", "model_id": "m1_debiased",
+                              "p_yes": 0.9, "p_market_at_ts": 0.5})
+    db.append_forecast(conn, {"ts": ts, "condition_id": "0xa", "model_id": "m1_debiased",
+                              "p_yes": 0.6, "p_market_at_ts": 0.5})
+    _seed(conn, "0xc", "polymarket", "weather")
+    conn.commit()
+    run_eval(conn, config)
+
+    def mde(model, category):
+        return conn.execute(
+            "SELECT mde FROM eval_runs WHERE model_id = ? AND category = ? "
+            "AND window_label = 'all_time'", (model, category)).fetchone()["mde"]
+
+    gains = [0.25 - 0.1 ** 2, 0.25 - 0.4 ** 2]
+    assert mde("m1_debiased", "economics") == pytest.approx(
+        2.8 * np.std(gains, ddof=1) / np.sqrt(2))
+    assert mde("m0_market", "weather") is None, "one cluster has no spread to measure"
+    conn.close()
