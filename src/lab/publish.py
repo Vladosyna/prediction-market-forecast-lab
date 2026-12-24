@@ -412,6 +412,7 @@ REFERENCE_MARKET_COLUMNS = (
     "condition_id", "venue", "venue_native_id", "slug", "question", "category",
     "description", "end_date_iso", "event_id", "neg_risk", "token_id_yes",
     "token_id_no", "tier", "active", "closed", "first_seen_ts",
+    "nonbinary_payout",     # the only record of a settlement `resolutions` cannot hold
 )
 
 
