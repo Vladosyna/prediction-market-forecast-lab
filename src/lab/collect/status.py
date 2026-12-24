@@ -270,7 +270,7 @@ def _venue_watcher_health(conn, venue: str, now: datetime) -> dict[str, Any]:
                MIN(m.resolution_checked_ts) AS oldest
         FROM markets m
         LEFT JOIN resolutions r ON r.condition_id = m.condition_id
-        WHERE r.condition_id IS NULL AND m.venue = ?
+        WHERE r.condition_id IS NULL AND m.venue = ? AND m.nonbinary_payout IS NULL
           AND (m.closed = 1 OR (m.end_date_iso IS NOT NULL AND m.end_date_iso < ?))
         """,
         (venue, stamp),
@@ -450,7 +450,7 @@ def gather_status(config: dict[str, Any]) -> dict[str, Any]:
             """
             SELECT COUNT(*) AS n FROM markets m
             LEFT JOIN resolutions r ON r.condition_id = m.condition_id
-            WHERE m.closed = 1 AND r.condition_id IS NULL
+            WHERE m.closed = 1 AND r.condition_id IS NULL AND m.nonbinary_payout IS NULL
               AND COALESCE(m.venue, 'polymarket') = 'polymarket'
             """
         ).fetchone()["n"],
@@ -497,6 +497,7 @@ def gather_status(config: dict[str, Any]) -> dict[str, Any]:
             SELECT COUNT(*) AS n FROM markets m
             LEFT JOIN resolutions r ON r.condition_id = m.condition_id
             WHERE m.venue = ? AND m.closed = 1 AND r.condition_id IS NULL
+              AND m.nonbinary_payout IS NULL
             """,
             (venue,),
         ).fetchone()["n"]

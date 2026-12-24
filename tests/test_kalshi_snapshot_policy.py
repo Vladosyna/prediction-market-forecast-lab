@@ -247,7 +247,7 @@ class _BulkClient:
     async def markets_by_tickers(self, tickers):
         self.bulk_calls.append(len(tickers))
         if self.fail_bulk:
-            raise RuntimeError("transport failure")
+            raise RuntimeError("unreadable response")
         served = tickers if self.cap is None else tickers[: self.cap]
         return {t: self._m(t) for t in served}
 
@@ -343,3 +343,72 @@ def test_the_matched_pair_job_skips_legs_that_stopped_trading(config, conn):
         == [open_k]
     assert [r["condition_id"] for r in tracked_markets_by_ids(conn, ["0xopen", "0xdone"])] \
         == ["0xopen"]
+
+
+def _status_error(code):
+    import httpx
+
+    request = httpx.Request("GET", "https://example.invalid/markets")
+    return httpx.HTTPStatusError("refused", request=request,
+                                 response=httpx.Response(code, request=request))
+
+
+def test_a_rate_limited_bulk_request_is_not_repeated_market_by_market(config, conn):
+    """2026-12-20..24: every chunk refused with 429 became 100 single requests,
+    which drew the next 429s, and the liquid rounds fell from ~265 to ~192 a
+    day. The next round asks again, 100 to a request."""
+    class Client(_BulkClient):
+        async def markets_by_tickers(self, tickers):
+            self.bulk_calls.append(len(tickers))
+            if len(self.bulk_calls) == 1:
+                raise _status_error(429)
+            return {t: self._m(t) for t in tickers}
+
+    _econ_universe(conn, 150)
+    client = Client()
+    store = SnapshotStore(config["storage"]["snapshots_dir"])
+    written = asyncio.run(snapshot_kalshi(client, conn, store, config, tier="tail"))
+    assert client.single_calls == []
+    assert written == 50, "the chunk that was served"
+
+    # A request the venue rejects as such is not a budget problem: per market.
+    class Rejecting(_BulkClient):
+        async def markets_by_tickers(self, tickers):
+            raise _status_error(400)
+
+    rejecting = Rejecting()
+    asyncio.run(snapshot_kalshi(rejecting, conn, store, config, tier="tail"))
+    assert len(rejecting.single_calls) == 150
+
+
+def test_liquid_ladders_come_a_hundred_to_a_request(config, conn):
+    from lab.api.kalshi import _parse_book
+
+    class Client(_BulkClient):
+        book_calls: list[int] = []
+
+        async def orderbooks_by_tickers(self, tickers):
+            self.book_calls.append(len(tickers))
+            return {t: _parse_book(t, {"yes_dollars": [["0.4500", "10.00"]],
+                                       "no_dollars": [["0.5300", "20.00"]]})
+                    for t in tickers if not t.endswith("T3")}
+
+        async def orderbook(self, ticker):
+            raise AssertionError("a single ladder request")
+
+    for i in range(130):
+        _seed(conn, f"KXCPI-26OCT-T{i}", "economics", tier="liquid")
+    conn.commit()
+    client = Client()
+    store = SnapshotStore(config["storage"]["snapshots_dir"])
+    assert asyncio.run(snapshot_kalshi(client, conn, store, config, tier="liquid")) == 130
+    assert sorted(client.book_calls) == [30, 100]
+    from lab.store.snapshots import utc_date_str
+    from lab.util import now_utc
+    df = store.read_range([utc_date_str(now_utc())]).sort("condition_id")
+    by_id = {r["condition_id"]: r for r in df.to_dicts()}
+    with_book = by_id["kalshi:KXCPI-26OCT-T0"]
+    ladders = [k for k, v in with_book.items() if isinstance(v, str) and v.startswith("[")]
+    assert len(ladders) == 2, "both sides of the book reach the archive"
+    omitted = by_id["kalshi:KXCPI-26OCT-T3"]
+    assert all(omitted[k] is None for k in ladders) and omitted["mid"] is not None

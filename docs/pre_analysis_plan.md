@@ -2028,3 +2028,57 @@ against that venue's own price (§7), and H3 is stated over Polymarket's price, 
 cells contain none of these rows. They enter only M7's Kalshi cells, where the self-matched rows
 pull skill toward zero and the mismatched ones add noise. The error was in which markets were
 paired, not in any outcome. Nothing in this addendum rests on any outcome or skill estimate.
+
+**Addendum 9.50 (2026-12-24).** The fee schedule behind H2's net-of-cost statistic (9.41) was out
+of date for Polymarket and is corrected before the freeze.
+
+**What was wrong.** `data/fee_schedule.yaml` held the rates fetched on 2026-07-09. The venue has
+changed them twice since. Its changelog gives both: the sports rate rose from 0.03 to 0.05 at
+midnight UTC on 2026-07-10, and at 23:59 UTC on 2026-11-20 every category moved to 0.01 or 0.05,
+with geopolitics still free. Economics, weather, culture and non-election politics are at 0.01;
+elections, sports, tech, finance and the general category are at 0.05. The fee formula is unchanged.
+
+**What changes.** Dated entries were added for both changes; earlier entries stay. `net_growth`
+prices each forecast at the rate in force when it was made, so Polymarket forecasts from 2026-11-21
+in economics and weather, the P1 and P2 categories H2 is stated over, are charged 0.01 instead of
+0.05. **This lowers their cost and so works in H2's favour.** Sports, the null control, is charged
+more from 2026-07-10. Kalshi's entries were checked the same day and stand at 0.07.
+
+**Assumptions.** This taxonomy has one `politics` category where the venue has two. It is charged
+0.05, the elections rate: 59 of 60 tracked politics markets sampled on 2026-12-24 carried it. Other
+politics markets are overcharged, never undercharged. Within economics and weather a few markets
+carry the general 0.05 (5 of 60 and 1 of 55 sampled) and are undercharged. Kalshi's entry begins on
+2026-07-07, so forecasts of 2026-07-06, the first confirmatory day, are priced without a fee there.
+
+**Standing under this plan.** The rule of 9.41, touch plus the venue's fee, is unchanged; this
+supplies the fee the venue actually charged. Rows of `eval_runs` written earlier keep the values
+computed at the old rates, and the confirmatory analysis (9.40) recomputes every value from the
+ledger. The error was found by reading the venue's changelog. No value of `net_growth` was looked at
+before or while making this correction.
+
+**Addendum 9.51 (2026-12-24).** Two groups of settled markets had no recorded outcome.
+
+**Disputed Polymarket markets.** The watcher read finality out of Gamma's `umaResolutionStatuses`,
+which is a history and does not gain a "resolved" entry when a disputed market settles; the current
+state is a separate field. A market that had ever been disputed therefore usually stayed without an
+outcome. On 2026-12-24, 52 markets this lab had forecast were final at 0 or 1 on Gamma and had none
+here. They are now recorded, with `disputed = 1`. Every primary and secondary statistic excludes
+disputed markets (§5), so **none of them changes**. What changes is the check of 9.2(b), which
+re-runs them with disputed markets included: it had 30 disputed resolutions in all to work with, and
+could have shown no effect only because the disputed markets were missing.
+
+**Markets settled at a fraction.** Kalshi settles a voided market at a fair value, and Polymarket
+settles some 50-50. Neither has a YES or NO outcome, so no Brier score is defined, and this plan did
+not say what happens to forecasts on them. They stay in the ledger and enter no statistic, as has
+been the case throughout: `resolutions` admits only 0 and 1. From 2026-12-24 the settlement value is
+kept in `markets.nonbinary_payout`, so that their number can be reported beside the results. In a
+sample of 30 of the 299 Kalshi markets that had forecasts and an overdue outcome, 24 were of this
+kind; on Polymarket 7 forecast markets were.
+
+**Late outcomes.** Kalshi moves a market to a separate archive some weeks after settlement, and the
+watcher had asked only the live listing. It now asks the archive as well. Outcomes recorded late
+carry a late `resolved_ts`; censoring (9.35) reads the stated end date and `venue_resolved_ts` the
+venue's own time, so neither depends on it.
+
+**Standing under this plan.** Which outcomes were missing depended on a status field and on the
+venue's archive, not on the direction of any forecast. No skill estimate was consulted.

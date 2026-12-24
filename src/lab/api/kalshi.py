@@ -11,15 +11,22 @@ rather than guess).
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field, field_validator
 
 from lab.api.http import BaseClient, TokenBucket, describe_error
 
+if TYPE_CHECKING:
+    from lab.api.clob import OrderBook
+
 log = logging.getLogger(__name__)
 
-KALSHI_BASE_URL = "https://external-api.kalshi.com/trade-api/v2"
+# The venue's dedicated READ host (2026-12-24). Its changelog of that day sends
+# every REST GET there and says GET on the trading host `external-api.kalshi.com`
+# will be deprecated "in the coming weeks"; paths and parameters are unchanged,
+# and both hosts returned the same payloads from the VPS that afternoon.
+KALSHI_BASE_URL = "https://external-api-read.kalshi.com/trade-api/v2"
 
 
 def _dollars(value: Any) -> float | None:
@@ -43,6 +50,9 @@ class KalshiMarket(BaseModel):
     close_time: str | None = None
     expiration_time: str | None = None
     settlement_ts: str | None = None
+    # What YES paid. 1 or 0 on a binary settlement; a fraction when `result` is
+    # "scalar" (a voided or otherwise fractionally settled market).
+    settlement_value_dollars: float | None = Field(default=None, alias="settlement_value_dollars")
     liquidity_dollars: float | None = Field(default=None, alias="liquidity_dollars")
     volume_fp: float | None = Field(default=None, alias="volume_fp")
     volume_24h_fp: float | None = Field(default=None, alias="volume_24h_fp")
@@ -62,7 +72,7 @@ class KalshiMarket(BaseModel):
 
     _norm = field_validator(
         "yes_bid_dollars", "yes_ask_dollars", "last_price_dollars", "liquidity_dollars",
-        mode="before",
+        "settlement_value_dollars", mode="before",
     )(_dollars)
 
     # volume_fp and open_interest_fp are contract counts (like Gamma's
@@ -91,6 +101,32 @@ class KalshiMarket(BaseModel):
         return None
 
 
+def _parse_book(ticker: str, book: dict) -> "OrderBook":
+    """Kalshi's two bid ladders as one `OrderBook` -- see KalshiClient.orderbook."""
+    from lab.api.clob import BookLevel, OrderBook
+
+    def _levels(raw_levels: Any, invert: bool) -> list[BookLevel]:
+        out: list[BookLevel] = []
+        for entry in raw_levels or []:
+            try:
+                price, size = float(entry[0]), float(entry[1])
+            except (TypeError, ValueError, IndexError):
+                continue
+            if size <= 0:
+                continue
+            price = 1.0 - price if invert else price
+            if not (0.0 <= price <= 1.0):
+                continue
+            out.append(BookLevel(price=price, size=size))
+        return out
+
+    return OrderBook(
+        market=ticker,
+        bids=_levels(book.get("yes_dollars") or book.get("yes"), invert=False),
+        asks=_levels(book.get("no_dollars") or book.get("no"), invert=True),
+    )
+
+
 class KalshiClient(BaseClient):
     def __init__(self, bucket: TokenBucket, base_url: str = KALSHI_BASE_URL) -> None:
         super().__init__(base_url, bucket)
@@ -112,8 +148,6 @@ class KalshiClient(BaseClient):
         markets that have effectively finished trading but are still flagged
         open. Callers must treat both as "no depth", never as zero depth.
         """
-        from lab.api.clob import BookLevel, OrderBook
-
         try:
             raw = await self.get_json(f"/markets/{ticker}/orderbook")
         except Exception as exc:
@@ -123,27 +157,24 @@ class KalshiClient(BaseClient):
         book = (raw or {}).get("orderbook_fp") or (raw or {}).get("orderbook")
         if not isinstance(book, dict):
             return None
+        return _parse_book(ticker, book)
 
-        def _levels(raw_levels: Any, invert: bool) -> list[BookLevel]:
-            out: list[BookLevel] = []
-            for entry in raw_levels or []:
-                try:
-                    price, size = float(entry[0]), float(entry[1])
-                except (TypeError, ValueError, IndexError):
-                    continue
-                if size <= 0:
-                    continue
-                price = 1.0 - price if invert else price
-                if not (0.0 <= price <= 1.0):
-                    continue
-                out.append(BookLevel(price=price, size=size))
-            return out
+    async def orderbooks_by_tickers(self, tickers: list[str]) -> "dict[str, OrderBook]":
+        """Up to 100 books in ONE request (`/markets/orderbooks`, `tickers`
+        repeated per market -- a comma-joined list returns nothing).
 
-        return OrderBook(
-            market=ticker,
-            bids=_levels(book.get("yes_dollars") or book.get("yes"), invert=False),
-            asks=_levels(book.get("no_dollars") or book.get("no"), invert=True),
-        )
+        Verified live 2026-12-24: 100 tickers returned 100 books, and the
+        response carried `X-Ratelimit-Cost: 10`, the same as one single-market
+        book. A ticker the venue leaves out is absent from the result. Raises
+        on transport failure, like `markets_by_tickers`."""
+        raw = await self.get_json("/markets/orderbooks", params={"tickers": list(tickers)})
+        out: dict[str, OrderBook] = {}
+        for item in (raw.get("orderbooks", []) if isinstance(raw, dict) else []):
+            ticker = item.get("ticker")
+            book = item.get("orderbook_fp") or item.get("orderbook")
+            if ticker and isinstance(book, dict):
+                out[ticker] = _parse_book(ticker, book)
+        return out
 
     async def markets_by_tickers(self, tickers: list[str]) -> dict[str, KalshiMarket]:
         """Up to len(tickers) market objects in ONE request (`/markets?tickers=`).
@@ -156,7 +187,19 @@ class KalshiClient(BaseClient):
         is undocumented. Raises on transport failure so the caller can fall
         back rather than silently snapshotting nothing.
         """
-        raw = await self.get_json("/markets", params={
+        return await self._markets_at("/markets", tickers)
+
+    async def historical_markets_by_tickers(self, tickers: list[str]) -> dict[str, KalshiMarket]:
+        """The same request against the venue's archive (2026-12-24).
+
+        A market settled before `/historical/cutoff` leaves `/markets` and
+        answers 404 there for good. The lookback was ~46 days when this was
+        written and is being shortened to 35, so an outcome not recorded within
+        five weeks of settlement exists only here."""
+        return await self._markets_at("/historical/markets", tickers)
+
+    async def _markets_at(self, path: str, tickers: list[str]) -> dict[str, KalshiMarket]:
+        raw = await self.get_json(path, params={
             "tickers": ",".join(tickers), "limit": len(tickers),
         })
         out: dict[str, KalshiMarket] = {}

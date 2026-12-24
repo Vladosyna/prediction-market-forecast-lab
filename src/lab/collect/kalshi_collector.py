@@ -34,7 +34,7 @@ import json
 import logging
 from typing import Any, Callable
 
-from lab.api.http import describe_error
+from lab.api.http import describe_error, is_retryable
 from lab.api.kalshi import KalshiClient, KalshiMarket
 from lab.collect.categories import load_categories
 from lab.store import db
@@ -420,8 +420,42 @@ def _top_of_book_usd(price: float | None, size: float | None) -> float | None:
 KALSHI_BULK_TICKERS = 100
 
 
+async def _bulk_fetch(fetch, tickers: list[str], sem: asyncio.Semaphore, what: str
+                      ) -> tuple[dict[str, Any], set[str]]:
+    """`fetch(part)` over `tickers`, KALSHI_BULK_TICKERS at a time.
+
+    Returns (what came back, tickers whose request failed for a reason the
+    venue's budget explains: 429, 5xx, transport). The second set must NOT be
+    asked for one ticker at a time. Until 2026-12-24 it was: a chunk refused
+    with 429 turned into 100 single requests, which drew more 429s. From
+    12-20 19:00 that ran at ~2,000 refused chunks a day and cut the liquid
+    rounds from ~265 to ~192 a day. Any other failure (the endpoint itself
+    refusing the request) leaves the tickers out of both, so the caller's
+    per-market path still covers them.
+    """
+    out: dict[str, Any] = {}
+    refused: set[str] = set()
+
+    async def _chunk(part: list[str]) -> None:
+        async with sem:
+            try:
+                out.update(await fetch(part))
+            except Exception as exc:
+                retryable = is_retryable(exc)
+                if retryable:
+                    refused.update(part)
+                log.warning("kalshi bulk fetch failed",
+                            extra={"ctx": {"what": what, "tickers": len(part),
+                                           "error": describe_error(exc),
+                                           "over_budget": retryable}})
+
+    await asyncio.gather(*(_chunk(tickers[i:i + KALSHI_BULK_TICKERS])
+                           for i in range(0, len(tickers), KALSHI_BULK_TICKERS)))
+    return out, refused
+
+
 async def _prefetch_markets(kalshi, tickers: list[str], sem: asyncio.Semaphore
-                            ) -> dict[str, KalshiMarket]:
+                            ) -> tuple[dict[str, KalshiMarket], set[str]]:
     """Market objects for many tickers at KALSHI_BULK_TICKERS per request.
 
     Why this exists (2026-09-25): every snapshot round used to spend one
@@ -438,28 +472,13 @@ async def _prefetch_markets(kalshi, tickers: list[str], sem: asyncio.Semaphore
     guardrail 8 is untouched, only the waste goes.
 
     Best-effort by design: a client without the bulk call (older fakes, other
-    venues) or a failed bulk request just leaves those tickers to the caller's
-    per-market path.
+    venues), or a ticker the response omits, is left to the caller's
+    per-market path. Second return value: see _bulk_fetch.
     """
     bulk = getattr(kalshi, "markets_by_tickers", None)
     if bulk is None or not tickers:
-        return {}
-    chunks = [tickers[i:i + KALSHI_BULK_TICKERS]
-              for i in range(0, len(tickers), KALSHI_BULK_TICKERS)]
-
-    async def _chunk(part: list[str]) -> dict[str, KalshiMarket]:
-        async with sem:
-            try:
-                return await bulk(part)
-            except Exception as exc:
-                log.warning("kalshi snapshot: bulk fetch failed -- falling back per market",
-                            extra={"ctx": {"tickers": len(part), "error": describe_error(exc)}})
-                return {}
-
-    out: dict[str, KalshiMarket] = {}
-    for got in await asyncio.gather(*(_chunk(p) for p in chunks)):
-        out.update(got)
-    return out
+        return {}, set()
+    return await _bulk_fetch(bulk, tickers, sem, "markets")
 
 
 async def snapshot_kalshi_markets(kalshi: KalshiClient, store: SnapshotStore,
@@ -488,12 +507,27 @@ async def snapshot_kalshi_markets(kalshi: KalshiClient, store: SnapshotStore,
     whatever this is set to; 1 reproduces the old sequential behaviour.
     """
     sem = asyncio.Semaphore(max(1, concurrency))
-    prefetched = await _prefetch_markets(kalshi, [r["venue_native_id"] for r in markets], sem)
+    prefetched, refused = await _prefetch_markets(
+        kalshi, [r["venue_native_id"] for r in markets], sem)
+    # Order-book ladders 100 to a request (2026-12-24), at the rate-limit cost
+    # of one. One request per market made the ladders ~97% of a liquid round's
+    # requests. A client without the bulk call fetches them singly; a client
+    # with it never does, so a failed ladder request costs that round's ladders
+    # and not the round's prices, which the 02:00 freeze depends on.
+    ladder_rows = [r for r in markets if depth_levels > 0
+                   and (ladder_ids is None or r["condition_id"] in ladder_ids)]
+    bulk_books = getattr(kalshi, "orderbooks_by_tickers", None)
+    books: dict[str, Any] = {}
+    if bulk_books is not None and ladder_rows:
+        books, _ = await _bulk_fetch(
+            bulk_books, [r["venue_native_id"] for r in ladder_rows], sem, "order books")
     over: list[str] = []
 
     async def _one(row: dict) -> dict | None:
         ticker = row["venue_native_id"]
         m = prefetched.get(ticker)
+        if m is None and ticker in refused:
+            return None     # over budget: the next round asks again, 100 to a request
         if m is None:
             # Not in any bulk response (or the client has no bulk call): one
             # request for this market alone, exactly as every market used to
@@ -526,10 +560,13 @@ async def snapshot_kalshi_markets(kalshi: KalshiClient, store: SnapshotStore,
         bids_json = asks_json = None
         if depth_levels > 0 and (ladder_ids is None or row["condition_id"] in ladder_ids):
             # The full ladder, for the liquid tier only: unlike the scalars
-            # above it costs a request each, and unlike them it cannot be
+            # above it is a request of its own, and unlike them it cannot be
             # reconstructed later (same reasoning as the Polymarket store).
-            async with sem:
-                book = await kalshi.orderbook(ticker)
+            if bulk_books is not None:
+                book = books.get(ticker)
+            else:
+                async with sem:
+                    book = await kalshi.orderbook(ticker)
             if book is not None and book.bids:
                 bids_json = json.dumps(book.top_levels("bid", depth_levels))
             if book is not None and book.asks:
@@ -689,7 +726,7 @@ def unresolved_kalshi_markets(conn, limit: int = 200) -> list[dict]:
         """
         SELECT m.condition_id, m.venue_native_id FROM markets m
         LEFT JOIN resolutions r ON r.condition_id = m.condition_id
-        WHERE r.condition_id IS NULL AND m.venue = 'kalshi'
+        WHERE r.condition_id IS NULL AND m.venue = 'kalshi' AND m.nonbinary_payout IS NULL
           AND (m.closed = 1 OR (m.end_date_iso IS NOT NULL AND m.end_date_iso < ?))
         ORDER BY m.resolution_checked_ts ASC
         LIMIT ?
@@ -710,10 +747,18 @@ def extract_kalshi_payout(m: KalshiMarket) -> float | None:
     return None
 
 
+def extract_kalshi_nonbinary_payout(m: KalshiMarket) -> float | None:
+    """The settlement value of a finalized market with no YES/NO result
+    (`result: "scalar"`), else None. See db.migrate_nonbinary_payout."""
+    if m.status != "finalized" or m.result != "scalar":
+        return None
+    return m.settlement_value_dollars
+
+
 async def watch_kalshi_resolutions(kalshi: KalshiClient, conn, limit: int = 200) -> int:
     """One poll round over unresolved Kalshi markets already in our DB. Returns
     number of resolutions recorded. Mirrors collect/resolutions.py's pattern."""
-    recorded = 0
+    recorded = fractional = 0
     candidates = unresolved_kalshi_markets(conn, limit=limit)
     if not candidates:
         return 0
@@ -736,8 +781,19 @@ async def watch_kalshi_resolutions(kalshi: KalshiClient, conn, limit: int = 200)
     # them never checked, 6,998 of them sports listings that had closed on the
     # 29th and 30th -- while it worked through 200 per half hour. Anything a
     # bulk response omits is fetched singly, exactly as before.
-    prefetched = await _prefetch_markets(
-        kalshi, [r["venue_native_id"] for r in candidates], asyncio.Semaphore(4))
+    sem = asyncio.Semaphore(4)
+    prefetched, refused = await _prefetch_markets(
+        kalshi, [r["venue_native_id"] for r in candidates], sem)
+    # What /markets no longer lists may have been archived: the venue moves a
+    # market out of it some weeks after settlement, and asking there for it
+    # again only ever returns 404 (2026-12-24).
+    archive = getattr(kalshi, "historical_markets_by_tickers", None)
+    omitted = [r["venue_native_id"] for r in candidates
+               if r["venue_native_id"] not in prefetched and r["venue_native_id"] not in refused]
+    if archive is not None and omitted:
+        archived, archive_refused = await _bulk_fetch(archive, omitted, sem, "archived markets")
+        prefetched.update(archived)
+        refused |= archive_refused
     # Every market the bulk response omitted is fetched BEFORE anything is
     # written, so no write transaction is open across a network wait. Until
     # 2026-10-12 these single fetches ran inside the loop below, under a batch
@@ -746,7 +802,7 @@ async def watch_kalshi_resolutions(kalshi: KalshiClient, conn, limit: int = 200)
     # process, died on `database is locked` at 02:32.
     for row in candidates:
         ticker = row["venue_native_id"]
-        if ticker in prefetched:
+        if ticker in prefetched or ticker in refused:
             continue
         try:
             fetched = await kalshi.market(ticker)
@@ -763,6 +819,10 @@ async def watch_kalshi_resolutions(kalshi: KalshiClient, conn, limit: int = 200)
             continue
         payout_yes = extract_kalshi_payout(m)
         if payout_yes is None:
+            nonbinary = extract_kalshi_nonbinary_payout(m)
+            if nonbinary is not None:
+                db.record_nonbinary_settlement(conn, condition_id, nonbinary)
+                fractional += 1
             continue
         db.record_resolution(
             conn, condition_id,
@@ -779,6 +839,7 @@ async def watch_kalshi_resolutions(kalshi: KalshiClient, conn, limit: int = 200)
             conn.commit()
     if conn.in_transaction:
         conn.commit()
-    if recorded:
-        log.info("kalshi resolutions recorded", extra={"ctx": {"count": recorded}})
+    if recorded or fractional:
+        log.info("kalshi resolutions recorded",
+                 extra={"ctx": {"count": recorded, "settled_at_a_fraction": fractional}})
     return recorded

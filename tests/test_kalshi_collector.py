@@ -750,3 +750,79 @@ def test_a_failed_closure_write_cannot_discard_the_rounds_snapshots(tmp_path):
             on_trading_over=failing_flags))
     df = store.read_range(["2026-12-08"])
     assert sorted(df["condition_id"].to_list()) == ["kalshi:T1", "kalshi:T2"]
+
+
+def test_bulk_endpoints_ask_the_way_the_venue_answers():
+    """Verified live 2026-12-24: /markets takes a comma-joined `tickers`,
+    /markets/orderbooks takes the parameter repeated and returns nothing for a
+    comma-joined one."""
+    from lab.api.http import TokenBucket
+    from lab.api.kalshi import KalshiClient
+
+    asked = []
+
+    async def fake_get(path, params=None):
+        asked.append((path, params))
+        if path.endswith("orderbooks"):
+            return {"orderbooks": [{"ticker": "A", "orderbook_fp": {
+                "yes_dollars": [["0.4000", "10.00"]], "no_dollars": [["0.5500", "20.00"]]}}]}
+        return {"markets": [{"ticker": "A", "status": "finalized", "result": "scalar",
+                             "settlement_value_dollars": "0.3300"}]}
+
+    async def drive():
+        client = KalshiClient(TokenBucket(rate=100, burst=100))
+        client.get_json = fake_get
+        try:
+            return (await client.orderbooks_by_tickers(["A", "B"]),
+                    await client.historical_markets_by_tickers(["A", "B"]))
+        finally:
+            await client.aclose()
+
+    books, markets = asyncio.run(drive())
+    assert asked == [("/markets/orderbooks", {"tickers": ["A", "B"]}),
+                     ("/historical/markets", {"tickers": "A,B", "limit": 2})]
+    assert set(books) == {"A"}
+    assert books["A"].best_bid == pytest.approx(0.40)
+    assert books["A"].best_ask == pytest.approx(0.45), "a NO bid at 0.55 offers YES at 0.45"
+    assert markets["A"].settlement_value_dollars == pytest.approx(0.33)
+
+
+def test_archived_and_fractional_settlements_leave_the_watchers_queue(tmp_path):
+    """2026-12-24: ~9,000 markets settled at a fair value, or already moved to
+    the venue's archive, were asked for again every cycle: ~40,000 404s a day."""
+    conn = db.connect(tmp_path / "lab.db")
+    for ticker in ("LIVE", "ARCH", "GONE", "BUSY"):
+        db.upsert_market(conn, {
+            "condition_id": f"kalshi:{ticker}", "venue": "kalshi", "venue_native_id": ticker,
+            "slug": None, "question": "q", "category": "economics", "description": "d",
+            "end_date_iso": "2026-01-01T00:00:00Z", "token_id_yes": None, "token_id_no": None,
+            "neg_risk": 0, "active": 0, "closed": 1, "liquidity_num": 1.0, "volume_num": 1.0,
+            "tier": "tail",
+        })
+    conn.commit()
+    singles, archive_asked = [], []
+
+    class Client:
+        async def markets_by_tickers(self, tickers):
+            return {"LIVE": _market(ticker="LIVE", status="finalized", result="scalar",
+                                    settlement_value_dollars="0.2500"),
+                    "BUSY": _market(ticker="BUSY", status="determined", result="scalar",
+                                    settlement_value_dollars="0.5000")}
+
+        async def historical_markets_by_tickers(self, tickers):
+            archive_asked.extend(tickers)
+            return {"ARCH": _market(ticker="ARCH", status="finalized", result="no")}
+
+        async def market(self, ticker):
+            singles.append(ticker)
+            raise RuntimeError("404")
+
+    assert asyncio.run(watch_kalshi_resolutions(Client(), conn)) == 1
+    assert sorted(archive_asked) == ["ARCH", "GONE"] and singles == ["GONE"]
+    assert [tuple(r) for r in conn.execute("SELECT condition_id, payout_yes FROM resolutions")] \
+        == [("kalshi:ARCH", 0.0)]
+    paid = dict(conn.execute("SELECT venue_native_id, nonbinary_payout FROM markets").fetchall())
+    assert paid == {"LIVE": 0.25, "ARCH": None, "GONE": None, "BUSY": None}, "not final yet"
+    conn.commit()
+    assert {r["venue_native_id"] for r in unresolved_kalshi_markets(conn)} == {"GONE", "BUSY"}
+    conn.close()

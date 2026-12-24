@@ -20,7 +20,7 @@ from lab.util import PROJECT_ROOT, now_utc_iso
 # "16" adds resolutions.venue_resolved_ts (2026-09-25).
 # "17" adds eval_runs' net-of-cost columns (2026-09-30, PAP 9.41).
 # "18" adds idx_forecasts_condition_model_ts (2026-12-07); see SCHEMA.
-SCHEMA_VERSION = "18"
+SCHEMA_VERSION = "19"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -681,6 +681,33 @@ def migrate_net_of_cost_growth(conn: sqlite3.Connection) -> dict[str, bool]:
     return added
 
 
+def migrate_nonbinary_payout(conn: sqlite3.Connection) -> dict[str, bool]:
+    """What YES paid on a market that settled at a FRACTION (2026-12-24, schema 19).
+
+    Kalshi settles a voided market at a fair value (`result: "scalar"`, a
+    player who did not play being the usual case) and Polymarket settles some
+    50-50. Neither has a YES/NO outcome, so neither can have a `resolutions`
+    row (`payout_yes` is 0 or 1) or be scored. With nowhere to record that, the
+    watchers asked for them again forever: ~9,000 Kalshi markets, answering
+    ~40,000 HTTP 404s a day once the venue had archived them. NULL means "not
+    known to have settled at a fraction". Nullable, additive."""
+    added = not _column_exists(conn, "markets", "nonbinary_payout")
+    if added:
+        conn.execute("ALTER TABLE markets ADD COLUMN nonbinary_payout REAL")
+    conn.commit()
+    return {"nonbinary_payout": added}
+
+
+def record_nonbinary_settlement(conn: sqlite3.Connection, condition_id: str,
+                                payout: float) -> None:
+    """A final settlement strictly between 0 and 1. Closes the market and takes
+    it out of the resolution watchers' candidates. Caller commits."""
+    conn.execute(
+        "UPDATE markets SET nonbinary_payout = ?, closed = 1, active = 0 WHERE condition_id = ?",
+        (payout, condition_id),
+    )
+
+
 def migrate_forecast_horizon(conn: sqlite3.Connection) -> dict[str, bool]:
     """Freeze each forecast's STATED time-to-resolution with it (2026-09-25).
 
@@ -791,6 +818,7 @@ def _apply_schema_and_migrations(conn: sqlite3.Connection) -> None:
     migrate_forecast_horizon(conn)
     migrate_venue_resolved_ts(conn)
     migrate_net_of_cost_growth(conn)
+    migrate_nonbinary_payout(conn)
     conn.execute(
         "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)", (SCHEMA_VERSION,)
     )

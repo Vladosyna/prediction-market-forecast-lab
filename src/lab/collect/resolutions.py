@@ -36,6 +36,7 @@ UNSEEN_BY_SYNC_HOURS = 24
 # resolution_backlog_size). Aliases m/r; parameters from candidate_params().
 CANDIDATE_SQL = """
     r.condition_id IS NULL
+    AND m.nonbinary_payout IS NULL
     AND COALESCE(m.venue, 'polymarket') = 'polymarket'
     AND (m.closed = 1
          OR (m.end_date_iso IS NOT NULL AND m.end_date_iso < ?)
@@ -131,9 +132,35 @@ def extract_final_payout(m: GammaMarket) -> tuple[float, bool] | None:
     if p_yes not in (0.0, 1.0):
         return None
     statuses = " ".join(m.uma_resolution_statuses).lower()
-    if "disputed" in statuses and "resolved" not in statuses:
+    if "disputed" in statuses and "resolved" not in statuses and not _uma_resolved(m):
         return None  # dispute still open -- wait for the final report
     return p_yes, "disputed" in statuses
+
+
+def _uma_resolved(m: GammaMarket) -> bool:
+    """Gamma's CURRENT resolution state is final (2026-12-24).
+
+    `umaResolutionStatuses` is a history: a market that was disputed and then
+    settled reads ["proposed", "disputed", "proposed"] forever, with no
+    "resolved" entry. Reading finality out of that list alone left almost every
+    market that had ever been disputed without an outcome -- 52 of the markets
+    this lab had forecast, one since July -- and PAP 9.2(b)'s disputed-inclusive
+    check with almost nothing to include."""
+    return (m.uma_resolution_status or "").lower() == "resolved"
+
+
+def extract_nonbinary_payout(m: GammaMarket) -> float | None:
+    """0.5 when the market is finally settled 50-50, else None.
+
+    Such a market has no YES/NO outcome to score a forecast against and never
+    will. It is recorded as settled so the watcher stops asking."""
+    if not m.closed or not _uma_resolved(m) or len(m.outcome_prices) < 2:
+        return None
+    try:
+        prices = [float(p) for p in m.outcome_prices[:2]]
+    except ValueError:
+        return None
+    return 0.5 if prices == [0.5, 0.5] else None
 
 
 async def watch_resolutions(gamma: GammaClient, conn, limit: int = 200) -> int:
@@ -177,6 +204,9 @@ async def watch_resolutions(gamma: GammaClient, conn, limit: int = 200) -> int:
             )
         final = extract_final_payout(m)
         if final is None:
+            nonbinary = extract_nonbinary_payout(m)
+            if nonbinary is not None:
+                db.record_nonbinary_settlement(conn, condition_id, nonbinary)
             # Still commit the closed-flag update above -- don't hold a write
             # transaction open across the rest of a (possibly long) backlog scan.
             conn.commit()

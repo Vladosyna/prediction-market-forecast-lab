@@ -4,7 +4,8 @@ portfolio's net-of-cost accounting (brief section 8/15).
 Both Polymarket and Kalshi publish PRICE-DEPENDENT taker-fee formulas (peak
 at the 50c price point, ~0 at the 1c/99c extremes) -- not flat bps of stake:
     Polymarket: fee_per_share    = category_rate * p * (1-p)
-                (docs.polymarket.com/trading/fees, fetched 2026-07-09)
+                (docs.polymarket.com/trading/fees, fetched 2026-07-09 and
+                2026-12-24; the category rates change, see the schedule file)
     Kalshi:     fee_per_contract = 0.07 * C * (1-C), taker only
                 (kalshi.com/fee-schedule, effective 2026-07-07)
 
@@ -56,8 +57,8 @@ def taker_rate_for(schedule: dict[str, Any], venue: str, category: str | None,
               if e.get("venue") == venue and e.get("effective_from", "") <= as_of_ts]
     if not entries:
         if venue not in _logged_unknown_venues:
-            log.warning("fee schedule: no entry for venue, defaulting to 0",
-                       extra={"ctx": {"venue": venue}})
+            log.warning("fee schedule: no entry for venue on that date, defaulting to 0",
+                       extra={"ctx": {"venue": venue, "as_of": as_of_ts}})
             _logged_unknown_venues.add(venue)
         return 0.0
     for cat in (category, "default"):

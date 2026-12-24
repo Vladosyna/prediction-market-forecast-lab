@@ -52,8 +52,68 @@
 # reform month as the documented convention for that precision. Kalshi's
 # date (2026-07-07) remains the real, sourced effective date from its own
 # fee-schedule page, unrelated to Qin & Yang's reform (a different venue).
-version: 1
+#
+# Version 2 (2026-12-24): two changes the venue made after the 2026-07-09 fetch,
+# each dated from its changelog (docs.polymarket.com/changelog/predictions):
+#   2026-07-10  "The sports taker fee rate increases from 0.03 to 0.05 at
+#               midnight UTC."
+#   2026-11-20  23:59 UTC: "Category coefficients are 0.01 or 0.05; Geopolitics
+#               remains fee-free." The per-category table is the fees page as
+#               fetched 2026-12-24: economics, weather, culture, mentions,
+#               non-election politics and most crypto 0.01; elections, sports,
+#               tech, finance and "other / general" 0.05.
+# Checked the same day against Gamma's per-market `feeSchedule`: 55 of 60 tracked
+# economics markets and 54 of 55 weather markets carry 0.01, markets created in
+# 2025 included, so the change reached existing markets and not only new ones.
+# The venue splits politics in two; this taxonomy does not, and 59 of 60 tracked
+# politics markets carry the elections rate, so `politics` takes 0.05.
+# Older entries stay: each forecast is priced at the rate in force on its day.
+version: 2
 schedule:
+  - effective_from: "2026-07-10"
+    venue: polymarket
+    category: sports
+    taker_rate: 0.05
+  - effective_from: "2026-11-20T23:59:00+00:00"
+    venue: polymarket
+    category: default
+    taker_rate: 0.05
+  - effective_from: "2026-11-20T23:59:00+00:00"
+    venue: polymarket
+    category: politics
+    taker_rate: 0.05
+  - effective_from: "2026-11-20T23:59:00+00:00"
+    venue: polymarket
+    category: tech
+    taker_rate: 0.05
+  - effective_from: "2026-11-20T23:59:00+00:00"
+    venue: polymarket
+    category: business
+    taker_rate: 0.05
+  - effective_from: "2026-11-20T23:59:00+00:00"
+    venue: polymarket
+    category: health
+    taker_rate: 0.05
+  - effective_from: "2026-11-20T23:59:00+00:00"
+    venue: polymarket
+    category: equities
+    taker_rate: 0.05
+  - effective_from: "2026-11-20T23:59:00+00:00"
+    venue: polymarket
+    category: economics
+    taker_rate: 0.01
+  - effective_from: "2026-11-20T23:59:00+00:00"
+    venue: polymarket
+    category: weather
+    taker_rate: 0.01
+  - effective_from: "2026-11-20T23:59:00+00:00"
+    venue: polymarket
+    category: entertainment
+    taker_rate: 0.01
+  - effective_from: "2026-11-20T23:59:00+00:00"
+    venue: polymarket
+    category: crypto
+    taker_rate: 0.01
   - effective_from: "2026-03-01"
     venue: polymarket
     category: default

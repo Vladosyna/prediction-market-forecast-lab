@@ -61,6 +61,9 @@ class GammaMarket(BaseModel):
     uma_resolution_statuses: list[str] = Field(
         default_factory=list, alias="umaResolutionStatuses"
     )
+    # The CURRENT state, unlike the list above, which is the history of proposals
+    # and disputes and (almost) never contains "resolved".
+    uma_resolution_status: str | None = Field(default=None, alias="umaResolutionStatus")
     start_date_iso: str | None = Field(default=None, alias="startDate")
     # The venue's own close/resolution time (2026-09-25); formats vary, see
     # util.parse_venue_ts. Recorded as resolutions.venue_resolved_ts.

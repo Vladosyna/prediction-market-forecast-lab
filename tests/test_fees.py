@@ -53,3 +53,22 @@ def test_load_fee_schedule_reads_real_file():
     assert data["schedule"]  # the committed data/fee_schedule.yaml is non-empty
     assert any(e["venue"] == "polymarket" for e in data["schedule"])
     assert any(e["venue"] == "kalshi" for e in data["schedule"])
+
+
+def test_the_venues_autumn_fee_changes_apply_from_their_dates():
+    """Polymarket's changelog: sports 0.03 -> 0.05 on 2026-07-10, every category
+    to 0.01 or 0.05 on 2026-11-20 at 23:59 UTC. A forecast is priced at the rate
+    in force when it was made."""
+    data = load_fee_schedule()
+
+    def rate(category, ts):
+        return taker_rate_for(data, "polymarket", category, ts)
+
+    assert rate("sports", "2026-07-09T23:00:00+00:00") == pytest.approx(0.03)
+    assert rate("sports", "2026-07-10T02:00:00+00:00") == pytest.approx(0.05)
+    before, after = "2026-11-20T02:00:00+00:00", "2026-11-21T02:00:00+00:00"
+    assert (rate("economics", before), rate("economics", after)) == (0.05, 0.01)
+    assert rate("weather", after) == rate("entertainment", after) == 0.01
+    assert rate("politics", after) == rate("a category with no entry", after) == 0.05
+    assert rate("geopolitics", before) == rate("geopolitics", after) == 0.0
+    assert taker_rate_for(data, "kalshi", "economics", after) == pytest.approx(0.07)

@@ -214,3 +214,38 @@ def test_the_venue_time_is_recorded_and_never_erased_by_a_replay(tmp_path):
     assert row["venue_resolved_ts"] == "2026-09-20T12:00:00+00:00"
     assert row["resolved_ts"] == "2026-09-25T07:30:00+00:00"
     conn.close()
+
+
+def test_a_dispute_that_has_since_settled_is_recorded():
+    """2026-12-24: Gamma's `umaResolutionStatuses` is a history and does not
+    gain a "resolved" entry when a disputed market settles; the current state
+    is the separate `umaResolutionStatus`. 52 forecast markets had a final 0/1
+    on Gamma and no outcome here."""
+    history = '["proposed", "disputed", "proposed"]'
+    assert extract_final_payout(_market(umaResolutionStatuses=history)) is None
+    assert extract_final_payout(_market(umaResolutionStatuses=history,
+                                        umaResolutionStatus="disputed")) is None
+    assert extract_final_payout(_market(umaResolutionStatuses=history,
+                                        umaResolutionStatus="resolved")) == (1.0, True)
+
+
+def test_a_fifty_fifty_settlement_leaves_the_queue_without_an_outcome(conn):
+    from lab.collect.resolutions import extract_nonbinary_payout
+
+    half = _market(outcomePrices='["0.5", "0.5"]', umaResolutionStatus="resolved")
+    assert extract_nonbinary_payout(half) == 0.5
+    assert extract_final_payout(half) is None
+    # 0.5 is also an ordinary price: without a final state it settles nothing.
+    assert extract_nonbinary_payout(_market(outcomePrices='["0.5", "0.5"]')) is None
+
+    class _Gamma:
+        async def market_by_condition(self, condition_id):
+            return half
+
+    _add_market(conn, "0x1")
+    conn.commit()
+    assert asyncio.run(watch_resolutions(_Gamma(), conn, limit=5)) == 0
+    assert conn.execute("SELECT COUNT(*) FROM resolutions").fetchone()[0] == 0
+    assert conn.execute("SELECT nonbinary_payout FROM markets").fetchone()[0] == 0.5
+    assert unresolved_closed_markets(conn, limit=5) == []
+    assert resolution_backlog_size(conn) == 0

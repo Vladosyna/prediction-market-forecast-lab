@@ -55,7 +55,7 @@ def describe_error(exc: BaseException) -> str:
     return f"HTTP {status}" if status else type(exc).__name__
 
 
-def _is_retryable(exc: BaseException) -> bool:
+def is_retryable(exc: BaseException) -> bool:
     if isinstance(exc, httpx.HTTPStatusError):
         code = exc.response.status_code
         return code == 429 or code >= 500
@@ -73,7 +73,7 @@ class BaseClient:
         await self._client.aclose()
 
     @retry(
-        retry=retry_if_exception(_is_retryable),
+        retry=retry_if_exception(is_retryable),
         wait=wait_random_exponential(multiplier=1, max=60),
         stop=stop_after_attempt(5),
         reraise=True,
@@ -85,7 +85,7 @@ class BaseClient:
         return resp.json()
 
     @retry(
-        retry=retry_if_exception(_is_retryable),
+        retry=retry_if_exception(is_retryable),
         wait=wait_random_exponential(multiplier=1, max=60),
         stop=stop_after_attempt(5),
         reraise=True,
