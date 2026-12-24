@@ -296,22 +296,21 @@ def _mde_by_category(pairs: list[dict]) -> dict[str, float]:
 def latest_eval_rows(conn) -> list[dict]:
     """Most recent eval_runs row per (model, window, venue, category).
 
-    `IS` (not `=`) for venue/category: SQLite's `=` is NULL-unsafe, and a
-    legacy pre-Phase-11 row has NULL venue/category -- `IS` groups those
-    together correctly instead of dropping them from every join match.
+    A legacy pre-Phase-11 row has NULL venue/category; PARTITION BY puts those
+    NULLs in one group, as they should be. Ranked in one pass since 2026-12-24:
+    joining each group back to the table by (venue, category) read thousands of
+    rows for every group, minutes a call at 97,000 rows.
     """
     rows = conn.execute(
         """
-        WITH eligible AS (
-            SELECT * FROM eval_runs
-            WHERE venue IS NOT 'kalshi' OR ts >= :kalshi_cut
-        )
-        SELECT e.* FROM eligible e
-        JOIN (SELECT model_id, window_label, venue, category, MAX(ts) AS ts
-              FROM eligible GROUP BY model_id, window_label, venue, category) latest
-        ON latest.model_id = e.model_id AND latest.window_label = e.window_label
-           AND latest.venue IS e.venue AND latest.category IS e.category
-           AND latest.ts = e.ts
+        SELECT e.* FROM eval_runs e
+        JOIN (SELECT id, RANK() OVER (
+                         PARTITION BY model_id, window_label, venue, category
+                         ORDER BY ts DESC) AS age
+              FROM eval_runs
+              WHERE venue IS NOT 'kalshi' OR ts >= :kalshi_cut) latest
+        ON latest.id = e.id
+        WHERE latest.age = 1
         ORDER BY e.model_id, e.venue, e.category, e.window_label
         """,
         {"kalshi_cut": KALSHI_CLUSTERING_FIX_TS},
@@ -400,9 +399,10 @@ def render_report(conn, store, config: dict[str, Any]) -> Path:
     universe_exclusion_rows = universe_exclusion_counts(conn, universe_log_days)
     universe_inclusion_rows = universe_inclusion_counts(conn, universe_log_days)
 
+    latest_rows = latest_eval_rows(conn)
     skill_rows = []
     bins_by_model: dict[str, list[dict]] = {}
-    for r in latest_eval_rows(conn):
+    for r in latest_rows:
         if r["n_event_clusters"] is not None:
             # Phase 11 row: the event-cluster count is already computed and
             # persisted by eval/run.py's evaluate_model -- no need to redo it.
@@ -444,7 +444,7 @@ def render_report(conn, store, config: dict[str, Any]) -> Path:
     # a read per table row was 28 of the report's 38 minutes. The rows arrive
     # ordered by model and venue, so only one read is ever held.
     read_for, mde_by_category = None, {}
-    for row, r in zip(skill_rows, latest_eval_rows(conn)):
+    for row, r in zip(skill_rows, latest_rows):
         if row["window"] != "all_time":
             continue
         if read_for != (r["model_id"], r["venue"]):
@@ -479,7 +479,7 @@ def render_report(conn, store, config: dict[str, Any]) -> Path:
         "category": r["category"] or "(legacy)", "window": r["window_label"],
         "rps_model": r["rps"], "rps_market": r["rps_market"],
         "skill_rps": r["rps_market"] - r["rps"],
-    } for r in latest_eval_rows(conn) if r["rps"] is not None]
+    } for r in latest_rows if r["rps"] is not None]
 
     # PAP 9.41: H2's net-of-cost statistic, on the rows H2 is about.
     h2_models = {"m1_debiased", "m1_hier@polymarket", "m1_hier@kalshi", "m5_nowcast"}
@@ -488,7 +488,7 @@ def render_report(conn, store, config: dict[str, Any]) -> Path:
         "window": r["window_label"], "clusters": r["n_event_clusters"],
         "bet_share": r["net_bet_share"], "net_growth": r["net_growth"],
         "cs_lo": r["net_growth_cs_lo"], "cs_hi": r["net_growth_cs_hi"],
-    } for r in latest_eval_rows(conn)
+    } for r in latest_rows
         if r["model_id"] in h2_models and r["category"] in ("economics", "weather")
         and r["window_label"] in ("confirmatory", "all_time")
         and r.get("net_growth") is not None]
