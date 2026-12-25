@@ -4421,3 +4421,19 @@ rejected:
   rejected_ts: '2026-12-24T16:16:30+00:00'
   reason: 'different tie rule: Polymarket resolves YES if 2026 ties the record, Kalshi
     needs more than 1.28 C, so a tie is NO'
+- condition_id: kalshi:KXEMERCUTS-26-T0
+  question: Will the Fed cut rates 0 times at emergency meetings?
+  venue: kalshi
+  external_id: KXEMERCUTS-26-T0
+  external_question: Will the Fed cut rates 0 times at emergency meetings?
+  rejected_ts: '2026-12-25T15:19:54+00:00'
+  reason: kalshi-kalshi pair, no Polymarket leg (venue-unfiltered LLM proposer, fixed
+    473c2c0)
+- condition_id: kalshi:KXRATECUT-26DEC31
+  question: Will the Federal Reserve cut rates before 2027?
+  venue: kalshi
+  external_id: KXFEDCUT-31DEC28-31DEC26
+  external_question: Will the Federal Reserve cut rates by December 31, 2026?
+  rejected_ts: '2026-12-25T15:19:54+00:00'
+  reason: kalshi-kalshi pair, no Polymarket leg (venue-unfiltered LLM proposer, fixed
+    473c2c0)
