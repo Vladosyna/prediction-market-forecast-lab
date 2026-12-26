@@ -21,6 +21,8 @@ export without importing anything from this package.
 
 from __future__ import annotations
 
+import hashlib
+from pathlib import Path
 from typing import Any, Iterable, Iterator
 
 import numpy as np
@@ -36,7 +38,7 @@ from lab.eval.run import (
 from lab.eval.scoring import brier, honesty_tier
 from lab.eval.stratified import precision_weighted_skill
 from lab.store.db import get_meta
-from lab.util import now_utc_iso
+from lab.util import PROJECT_ROOT, now_utc_iso
 
 ALPHA = 0.05
 LONG_HORIZON = "hs:ge30d"          # both >=30-day buckets as one stratum (PAP 9.54)
@@ -251,6 +253,18 @@ def calibration_slope(rows: list[dict]) -> dict[str, float] | None:
 
 
 # --- the run ------------------------------------------------------------------
+
+def identify_copy(db_path: str) -> dict[str, Any]:
+    """SHA-256 and size of the database file, written beside whatever is computed
+    from it. Only a finished copy has one: a live database keeps recent rows in its
+    -wal file, so its main file alone is not what the queries read."""
+    path = PROJECT_ROOT / db_path      # an absolute db_path stays as it is
+    wal = Path(f"{path}-wal")
+    if wal.exists() and wal.stat().st_size > 0:
+        raise RuntimeError(f"{path} is in use: work on a finished copy of it (PAP 9.56)")
+    with open(path, "rb") as fh:
+        return {"sha256": hashlib.file_digest(fh, "sha256").hexdigest(),
+                "bytes": path.stat().st_size}
 
 def is_simulated(conn) -> bool:
     return get_meta(conn, SIMULATED_META_KEY) == "1"

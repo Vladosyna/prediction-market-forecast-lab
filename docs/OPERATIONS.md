@@ -716,20 +716,26 @@ result, and `lab confirm` refuses real outcomes before the analysis instant.
    of a separate checkout and run steps 3-5 there; keep only the run time and the errors.
 3. **On 2027-01-02, once, on a copy of the database made that day (PAP 9.56):**
    `lab confirm-constants` writes `docs/confirmatory_constants.json` (the interval scale of every
-   cell) from prices and stated end dates, never from outcomes. Commit and push it before
-   2027-01-31. It refuses to overwrite the file.
+   cell, and the SHA-256 and size of the copy) from prices and stated end dates, never from outcomes.
+   Commit and push it before 2027-01-31, then delete the copy. It refuses to overwrite the file.
 4. **On the first complete copy of the database made after 2027-01-31 00:00 UTC (PAP 9.56).**
    Venues keep editing event groupings and end dates, so both programs must read the same copy:
    `lab confirm --as-of 2027-01-31T00:00:00+00:00 --out results.json`, then `lab export --paper`
-   from that copy.
+   from that copy. The results file carries the copy's SHA-256. Both commands refuse a database that
+   is in use, because its main file alone is not what the queries read.
 5. `python scripts/independent_check.py EXPORT --constants docs/confirmatory_constants.json
    --as-of 2027-01-31T00:00:00+00:00 --compare results.json` recomputes H1, H2's six cells and both
    slopes from the export without the lab's code. It names what differs and exits 1. Do not report
    a number the two disagree on until the cause is found. If a run fails or they disagree, correct
    the code, keep every version of the results, and say so in the paper (PAP 9.56).
+6. **Keep the final copy.** The live database goes on changing, so without the copy the results cannot
+   be reproduced. Move it to the laptop, `data/confirmatory/` (ignored by git), and check that its
+   SHA-256 there is the one in the results file. Only then may the server's copy go.
 
-The live database was 8.0 GB on 2026-12-26, with 18.5 GB free on the server: one copy fits, two may
-not. Remove the rehearsal copy before making the final one.
+**Disk.** A copy made with SQLite's backup needs the size of the database, 8.4 GB on 2026-12-26 with
+18.5 GB free. On 2027-01-25 check that free space is at least the database plus 5 GB, and remove the
+rehearsal copy first. At the rates measured on 2026-12-26 (mirror history 140 MB a day, snapshots
+50-70 MB, database about 67 MB) that day would have about 10 GB free against 15 GB needed.
 
 ---
 

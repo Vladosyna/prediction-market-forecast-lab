@@ -402,15 +402,22 @@ def test_the_rehearsal_copy_holds_no_real_outcome(ledger, tmp_path):
 
 
 def test_the_commands_run_once_and_print_no_result(ledger, tmp_path, monkeypatch):
+    import hashlib
     import re
+    import sqlite3
 
     from typer.testing import CliRunner
 
     import lab.cli
     import lab.util
 
+    copy = tmp_path / "copy.db"
+    target = sqlite3.connect(copy)
+    ledger["conn"].backup(target)
+    target.close()
+    digest = hashlib.sha256(copy.read_bytes()).hexdigest()
     config = load_config()
-    config["storage"]["db_path"] = str(ledger["dir"] / "lab.db")
+    config["storage"]["db_path"] = str(copy)
     monkeypatch.setattr(lab.cli, "load_config", lambda: config)
     fixed, results = tmp_path / "constants.json", tmp_path / "results.json"
 
@@ -422,7 +429,9 @@ def test_the_commands_run_once_and_print_no_result(ledger, tmp_path, monkeypatch
     assert not fixed.exists()
     monkeypatch.setattr(lab.util, "now_utc_iso", lambda: "2027-01-01T00:00:00+00:00")
     assert call("confirm-constants", "--out", str(fixed)).exit_code == 0
-    assert json.loads(fixed.read_text(encoding="utf-8"))["cells"] == ledger["constants"]
+    written = json.loads(fixed.read_text(encoding="utf-8"))
+    assert written["cells"] == ledger["constants"]
+    assert written["database"] == {"sha256": digest, "bytes": copy.stat().st_size}
     assert call("confirm-constants", "--out", str(fixed)).exit_code == 1    # once
 
     r = call("confirm", "--as-of", CONFIRMATORY_AS_OF, "--constants", str(fixed),
@@ -430,4 +439,19 @@ def test_the_commands_run_once_and_print_no_result(ledger, tmp_path, monkeypatch
     assert r.exit_code == 0, r.output
     line = r.output.strip().splitlines()[-1]
     assert re.fullmatch(r"confirm: \d+ cells, \d+ checks -> .+ in \d+ s", line), line
-    assert json.loads(results.read_text(encoding="utf-8"))["H1"] == ledger["result"]["H1"]
+    written = json.loads(results.read_text(encoding="utf-8"))
+    assert written["H1"] == ledger["result"]["H1"] and written["database"]["sha256"] == digest
+    # Running on a copy does not change it: the hash still names the file that is kept.
+    assert hashlib.sha256(copy.read_bytes()).hexdigest() == digest
+
+    # A database that something is writing to is refused by both commands.
+    other = sqlite3.connect(copy)
+    other.execute("INSERT INTO meta (key, value) VALUES ('x', 'y')")
+    other.commit()
+    fixed.rename(tmp_path / "first.json")
+    results.unlink()
+    assert call("confirm-constants", "--out", str(fixed)).exit_code == 1
+    assert call("confirm", "--as-of", CONFIRMATORY_AS_OF, "--constants",
+                str(tmp_path / "first.json"), "--out", str(results)).exit_code == 1
+    assert not fixed.exists() and not results.exists()
+    other.close()

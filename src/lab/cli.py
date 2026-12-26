@@ -256,7 +256,7 @@ def confirm_constants_cmd(
     file. It reads forecasts and markets, never resolutions."""
     from pathlib import Path
 
-    from lab.eval.confirmatory import design_constants
+    from lab.eval.confirmatory import design_constants, identify_copy
     from lab.eval.run import CONFIRMATORY_AS_OF, CONFIRMATORY_END
     from lab.process_guard import code_version
     from lab.store import db
@@ -270,6 +270,11 @@ def confirm_constants_cmd(
         typer.secho(f"{out} exists: the constants are computed once", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=1)
     config = load_config()
+    try:
+        copy = identify_copy(config["storage"]["db_path"])
+    except RuntimeError as exc:
+        typer.secho(str(exc), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from None
     conn = db.connect(config["storage"]["db_path"])
     try:
         cells = design_constants(conn, config, CONFIRMATORY_AS_OF)
@@ -277,7 +282,8 @@ def confirm_constants_cmd(
         conn.close()
     Path(out).write_text(json.dumps(
         {"as_of": CONFIRMATORY_AS_OF, "computed_at": now_utc_iso(),
-         "code_version": code_version(), "cells": cells}, indent=1), encoding="utf-8")
+         "code_version": code_version(), "database": copy, "cells": cells}, indent=1),
+        encoding="utf-8")
     typer.echo(f"confirm-constants: {len(cells)} cells -> {out}")
 
 
@@ -295,23 +301,28 @@ def confirm(
     import time
     from pathlib import Path
 
-    from lab.eval.confirmatory import run_confirmatory
+    from lab.eval.confirmatory import identify_copy, run_confirmatory
+    from lab.process_guard import code_version
     from lab.store import db
 
     config = load_config()
     fixed = json.loads(Path(constants).read_text(encoding="utf-8"))
     if fixed["as_of"] != as_of:
         raise typer.BadParameter(f"{constants} was computed for {fixed['as_of']}")
-    conn = db.connect(config["storage"]["db_path"])
     started = time.monotonic()
+    conn = None
     try:
+        copy = identify_copy(config["storage"]["db_path"])
+        conn = db.connect(config["storage"]["db_path"])
         result = run_confirmatory(conn, config, as_of, fixed["cells"])
     except RuntimeError as exc:
         typer.secho(str(exc), fg=typer.colors.RED, err=True)
         raise typer.Exit(code=1) from None
     finally:
-        conn.close()
-    Path(out).write_text(json.dumps(result, indent=1), encoding="utf-8")
+        if conn is not None:
+            conn.close()
+    Path(out).write_text(json.dumps(
+        {"database": copy, "code_version": code_version(), **result}, indent=1), encoding="utf-8")
     typer.echo(f"confirm: {len(result['matrix'])} cells, {len(result['robustness'])} checks "
                f"-> {out} in {time.monotonic() - started:.0f} s")
 
