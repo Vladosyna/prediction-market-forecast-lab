@@ -651,8 +651,8 @@ def _before_end_date(rows: list[dict]) -> list[dict]:
 @functools.lru_cache(maxsize=1)
 def _commitment_times() -> dict[str, datetime]:
     """Forecast date -> when its hash was committed. Two hosts committed three
-    July dates; the later one counts, so a row is never credited with a proof
-    that may belong to the other host's ledger."""
+    July dates; the earlier record is the server's and the one that matches the
+    database of record (PAP 9.56, docs/ledger_commitment_incidents.md)."""
     from lab.util import PROJECT_ROOT
 
     out: dict[str, datetime] = {}
@@ -660,13 +660,13 @@ def _commitment_times() -> dict[str, datetime]:
         for line in filter(str.strip, fh):
             record = json.loads(line)
             at = datetime.fromisoformat(record["committed_ts"])
-            out[record["date"]] = max(at, out.get(record["date"], at))
+            out[record["date"]] = min(at, out.get(record["date"], at))
     return out
 
 
 def _committed_before_resolution(rows: list[dict]) -> list[dict]:
-    """PAP 9.55: only rows whose hash was public before the market resolved, by
-    the venue's own resolution time where recorded, else the lab's."""
+    """PAP 9.55, 9.56: only rows whose hash was recorded strictly before the market
+    resolved, by the venue's own resolution time where recorded, else the lab's."""
     committed = _commitment_times()
     return [r for r in rows
             if (at := committed.get(r["forecast_ts"][:10])) is not None

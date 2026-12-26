@@ -339,11 +339,28 @@ def test_the_checks_of_9_55_keep_the_rows_they_promise(ledger, monkeypatch):
     assert set(result["robustness"]["frozen_horizon"]) == set(result["matrix"])
 
 
-def test_two_hosts_committed_one_date_and_the_later_time_counts():
+def test_of_two_commitments_for_a_date_the_verifying_one_counts():
+    """PAP 9.56. Which record verifies is read from the incident log's table, whose
+    rows name each record by its id range, not assumed from the order."""
+    import re
+
     from lab.eval.run import _commitment_times
 
-    assert _commitment_times()["2026-07-10"] == datetime(2026, 7, 11, 12, 5, 23,
-                                                         tzinfo=timezone.utc)
+    log = (PROJECT_ROOT / "docs" / "ledger_commitment_incidents.md").read_text(encoding="utf-8")
+    verifies = {(day, int(first), int(last)): answer.strip("*") == "yes"
+                for day, first, last, answer in re.findall(
+                    r"^\| (\S+) \| (\d+)\.\.(\d+) \| \d+ \| (\S+) \|$", log, re.M)}
+    assert len(verifies) == 6 and sum(verifies.values()) == 3
+    ledger = [json.loads(line) for line in (PROJECT_ROOT / "docs" / "ledger_commitments.jsonl")
+              .read_text(encoding="utf-8").splitlines() if line.strip()]
+    records: dict[str, list[dict]] = {}
+    for r in ledger:
+        records.setdefault(r["date"], []).append(r)
+    twice = {day: rs for day, rs in records.items() if len(rs) > 1}
+    assert set(twice) == {day for day, _, _ in verifies}
+    for day, rs in twice.items():
+        good, = [r for r in rs if verifies[day, r["first_id"], r["last_id"]]]
+        assert _commitment_times()[day] == datetime.fromisoformat(good["committed_ts"])
 
 
 def test_nothing_that_runs_on_a_schedule_uses_it():

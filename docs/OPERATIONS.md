@@ -714,17 +714,22 @@ result, and `lab confirm` refuses real outcomes before the analysis instant.
 2. **Rehearsal, any day before the run.** `scripts/make_rehearsal_db.py SOURCE COPY` copies the
    database and replaces every payout in the copy with a random one. Put the copy at `data/lab.db`
    of a separate checkout and run steps 3-5 there; keep only the run time and the errors.
-3. **After 2027-01-01, once:** `lab confirm-constants` writes `docs/confirmatory_constants.json`
-   (the interval scale of every cell) from prices and stated end dates, never from outcomes. Commit
-   and push it before 2027-01-31. It refuses to overwrite the file.
-4. **After 2027-01-31 00:00 UTC, once, on one frozen copy of the database.** Step 5 compares two
-   programs, and venues keep editing event groupings and end dates, so both must read the same copy:
+3. **On 2027-01-02, once, on a copy of the database made that day (PAP 9.56):**
+   `lab confirm-constants` writes `docs/confirmatory_constants.json` (the interval scale of every
+   cell) from prices and stated end dates, never from outcomes. Commit and push it before
+   2027-01-31. It refuses to overwrite the file.
+4. **On the first complete copy of the database made after 2027-01-31 00:00 UTC (PAP 9.56).**
+   Venues keep editing event groupings and end dates, so both programs must read the same copy:
    `lab confirm --as-of 2027-01-31T00:00:00+00:00 --out results.json`, then `lab export --paper`
    from that copy.
 5. `python scripts/independent_check.py EXPORT --constants docs/confirmatory_constants.json
    --as-of 2027-01-31T00:00:00+00:00 --compare results.json` recomputes H1, H2's six cells and both
    slopes from the export without the lab's code. It names what differs and exits 1. Do not report
-   a number the two disagree on until the cause is found.
+   a number the two disagree on until the cause is found. If a run fails or they disagree, correct
+   the code, keep every version of the results, and say so in the paper (PAP 9.56).
+
+The live database was 8.0 GB on 2026-12-26, with 18.5 GB free on the server: one copy fits, two may
+not. Remove the rehearsal copy before making the final one.
 
 ---
 
