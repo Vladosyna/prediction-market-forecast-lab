@@ -2306,3 +2306,48 @@ around 1 January. Markets listed from now on add to that, so it will come close 
 pass it. An export over 100 MB blocked every push from this host in September (9.28). From January
 the export will be published in parts under 50 MB, with one digest over the whole. The 2027-01-31
 dataset will also be archived with a DOI.
+
+**Addendum 9.56 (2026-12-26).** A correction to the table in 9.55, and how the confirmatory analysis
+will be run. No hypothesis, cell or threshold changes.
+
+**The correction.** Three dates, 2026-07-10, 07-11 and 07-14, have two commitments each, and the count
+in 9.55 took their forecasts twice. Rows whose resolution is no later than their commitment:
+
+| Rows of `m1_debiased` | As published in 9.55 | Corrected |
+|---|---|---|
+| H1, Polymarket ≥30 days | 0.05% (22 of 44,369) | 0.05% (22 of 43,637) |
+| H2, Kalshi economics | 11.8% | 11.8% (12,391 of 104,936) |
+| H2, Kalshi weather | 9.8% | 9.8% (1,446 of 14,744) |
+| H2, Polymarket economics | 2.1% | 2.1% (105 of 5,059) |
+| H2, Polymarket weather | 26.4% | 27.6% (447 of 1,620) |
+
+The counts come from the public export of 2026-12-20 and cover forecasts whose stated end is at least
+seven days before the end of that day. Cut at the export's own time stamp, 11:07:02 UTC, Polymarket
+weather is 445 of 1,618 (27.5%) and the other rows are the same: two forecasts on markets stated to
+end at 12:00 UTC on 2026-12-13 fall between the two cuts.
+
+**Which commitment counts on those three dates.** The one that matches the database of record: the
+server's, which is the earlier of the two on each date (`docs/ledger_commitment_incidents.md`). This was
+checked again on 2026-12-26: on all three dates the server's record verifies against the live database
+and the laptop's does not. On every date from 2026-07-06 to 2026-12-25 the number of forecasts in the
+database equals the number committed.
+
+**`committed_before_resolution`** keeps only rows whose hash was recorded strictly before the outcome,
+taking the venue's resolution time where it was recorded and the lab's otherwise.
+
+**The constants of 9.52** are computed on 2027-01-02 from a copy of the database made that day. One
+constant per cell serves the main matrix and every robustness check.
+
+**The final run** uses the first complete copy of the database made after 2027-01-31 00:00 UTC. Both
+programs read that copy: `lab confirm` directly, and `scripts/independent_check.py`, which uses none of
+the lab's code, through the replication export written from it.
+
+**If the run fails, or the two programs disagree,** the code is corrected, every version of the results
+is kept, and the paper reports it.
+
+**The interval of the slope in 9.53** is a normal 95% interval. Its variance is clustered by event and
+multiplied by G/(G − 1), where G is the number of event clusters.
+
+**What was seen before this was written.** No H1, H2 or slope statistic was computed for this addendum.
+The counts above use resolution times, not outcomes. The code for 9.52–9.55 is public since today on the
+branch `confirmatory` and has been run on simulated outcomes only.
