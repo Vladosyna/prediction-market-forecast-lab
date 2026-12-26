@@ -1,10 +1,9 @@
 """Phase 15 addendum (v2.8): automated weekly `lab export --paper` snapshot,
 committed and pushed to the public repo -- closes the gap where the manual
 `lab export --paper` CLI flow (Phase 15) was never scheduled or auto-committed
-anywhere. Writes docs/paper_exports/YYYY-MM-DD.jsonl + a matching
-<same-name>.jsonl.meta.json manifest -- the identical "<out>.meta.json" naming
-convention `lab export --paper --out <path>` already uses -- reusing
-export.py's export_paper_jsonl / paper_export_manifest verbatim. Committed to
+anywhere. Writes docs/paper_exports/YYYY-MM-DD.partNN.jsonl.gz files + a
+YYYY-MM-DD.meta.json manifest that lists them, reusing export.py's
+write_paper_export_stream / paper_export_manifest. Committed to
 the SAME public repo docs/ledger_commitments.jsonl already lives in, for the
 same independent-verifiability rationale (see ledger_commitment.py's own
 docstring).
@@ -17,10 +16,10 @@ Design notes:
   helper local to each caller instead of introducing a shared abstraction.
 - Revert-on-failure differs from ledger_commitment.py on purpose:
   ledger_commitment reverts by trimming N appended JSONL lines from one
-  ever-growing file; this module instead deletes the two whole files it just
-  created, since each week's export is its own dated file pair, not an
+  ever-growing file; this module instead deletes the whole files it just
+  created, since each week's export is its own dated set of files, not an
   append.
-- Idempotent per calendar date: if today's dated file pair already exists,
+- Idempotent per calendar date: if today's manifest already exists,
   the job is a no-op -- the health check's overdue-service catch-up must not
   produce a second, conflicting export for a date already snapshotted.
 """
@@ -45,110 +44,142 @@ def _run_git(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
 
 
-def paper_export_paths(config: dict[str, Any], dt=None) -> tuple[Path, Path]:
-    """(gz_path, meta_path) for "today" (or dt) -- meta_path mirrors the
-    CLI's own "<out>.meta.json" convention exactly (out + ".meta.json").
+# A part is closed at the first row boundary past this many compressed bytes.
+# GitHub refuses a file over 100MB and warns over 50MB.
+PART_BYTES = 45_000_000
 
-    Gzipped from 2026-09-08. The weekly snapshot is a full cumulative re-dump,
-    so it grew roughly linearly -- 0.67MB on 2026-07-10, 115MB on 09-06 --
-    and crossed GitHub's 100MB per-file HARD limit, at which point the
-    pre-receive hook refused the entire push range and took an already-written
-    ledger commitment down with it. Measured on the 2026-08-30 export,
-    gzip -9 gives 16.5x (96.1MB -> 5.8MB), which carries this well past the
-    2026-12-31 freeze even at the highest weekly growth rate yet observed.
 
-    Everything through 2026-08-30 stays plain `.jsonl` and published: this
-    repo's history is the pre-registration record and is not rewritten.
+def paper_export_manifest_path(config: dict[str, Any], dt=None) -> Path:
+    """docs/paper_exports/YYYY-MM-DD.meta.json for "today" (or dt).
+
+    From 2027-01-03 the dataset is written as YYYY-MM-DD.partNN.jsonl.gz files
+    that this manifest lists (PAP 9.55): the single .jsonl.gz was 66.6MB on
+    2026-12-20 and heading for GitHub's 100MB limit, which in September had
+    blocked every push from the VPS (PAP 9.28). Earlier exports keep the names
+    they were published under.
     """
     dt = dt or now_utc()
     out_dir = PROJECT_ROOT / config.get("paper_export", {}).get("dir", "docs/paper_exports")
-    stamp = dt.date().isoformat()
-    gz_path = out_dir / f"{stamp}.jsonl.gz"
-    meta_path = Path(f"{gz_path}.meta.json")
-    return gz_path, meta_path
+    return out_dir / f"{dt.date().isoformat()}.meta.json"
+
+
+class _PartWriter:
+    """Text sink for write_paper_export_stream that spreads rows over gzip parts.
+
+    Written as `<part>.tmp`; the caller renames once the manifest exists.
+    mtime=0 and a fixed internal filename keep two exports of the same rows
+    byte-identical (gzip otherwise stamps the clock into its header).
+    """
+
+    def __init__(self, out_dir: Path, stamp: str):
+        self._out_dir, self._stamp = out_dir, stamp
+        self._text: io.TextIOWrapper | None = None
+        self.parts: list[dict[str, Any]] = []
+
+    def write(self, chunk: str) -> None:
+        if self._text is None:
+            name = f"{self._stamp}.part{len(self.parts) + 1:02d}.jsonl.gz"
+            self.parts.append({"file": name, "rows": 0})
+            self._raw = open(self._out_dir / f"{name}.tmp", "wb")
+            self._text = io.TextIOWrapper(
+                gzip.GzipFile(filename=name[:-3], mode="wb", fileobj=self._raw,
+                              compresslevel=9, mtime=0),
+                encoding="utf-8", newline="\n")
+        self._text.write(chunk)
+        if chunk == "\n":  # the stream ends every row with its own write("\n")
+            self.parts[-1]["rows"] += 1
+            if self._raw.tell() >= PART_BYTES:
+                self.close()
+
+    def close(self) -> None:
+        if self._text is not None:
+            self._text.close()  # closes the gzip stream, not the file under it
+            self._raw.close()
+            self._text = None
 
 
 def write_paper_export(conn, config: dict[str, Any]) -> dict[str, Any]:
-    """Write today's dated .jsonl.gz + manifest; no-op if they already exist."""
+    """Write today's parts + manifest; no-op if today is already exported."""
     from lab.export import paper_export_manifest, write_paper_export_stream
 
-    gz_path, meta_path = paper_export_paths(config)
-    # The legacy sibling matters exactly once, on the deploy's own calendar
-    # date: without it a catch-up run would write a SECOND export pair for a
-    # date already snapshotted as plain .jsonl, which is what the idempotence
-    # gate exists to prevent.
-    if gz_path.exists() or gz_path.with_suffix("").exists():
-        return {"written": False, "reason": "already_exists", "path": str(gz_path)}
+    meta_path = paper_export_manifest_path(config)
+    out_dir, stamp = meta_path.parent, meta_path.name.split(".")[0]
+    # The manifest is written last, so it alone says a date is complete. The
+    # other two names are how exports were published before parts: without them
+    # a catch-up run on deploy day would export the same date twice.
+    if any(p.exists() for p in (meta_path, out_dir / f"{stamp}.jsonl.gz",
+                                out_dir / f"{stamp}.jsonl")):
+        return {"written": False, "reason": "already_exists", "path": str(meta_path)}
 
-    gz_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = gz_path.with_name(gz_path.name + ".tmp")
-    row_count = 0
-    rows_sha256 = None
+    out_dir.mkdir(parents=True, exist_ok=True)
+    # Leftovers of a run killed before its manifest: nothing refers to them.
+    _delete_parts(out_dir, stamp)
+    writer = _PartWriter(out_dir, stamp)
     try:
-        # Streamed, not materialised: the row set is already ~700k lines and
-        # only grows. mtime=0 and an explicit filename make two exports of the
-        # same rows byte-identical -- gzip otherwise stamps time.time() and a
-        # basename into the header, and §15 exists so a reviewer can re-derive
-        # an artifact and get the same bytes.
-        with open(tmp_path, "wb") as raw:
-            with gzip.GzipFile(filename=gz_path.name[:-3], mode="wb",
-                               fileobj=raw, compresslevel=9, mtime=0) as gz:
-                with io.TextIOWrapper(gz, encoding="utf-8", newline="\n") as text:
-                    row_count, rows_sha256 = write_paper_export_stream(conn, text)
-
-        # Built BEFORE the rename, deliberately. code_version() hashes every
-        # src/lab/*.py plus config.yaml; if it raised after the payload was in
-        # place we would leave a published-shaped .gz with no manifest beside
-        # it, and the exists() gate above would then treat that date as done
-        # forever -- breaking the two-file contract docs/paper_export_schema.md
-        # states to reviewers.
+        row_count, rows_sha256 = write_paper_export_stream(conn, writer)
+        writer.close()
+        # Built before any rename: it hashes src/lab and can raise.
         manifest = paper_export_manifest(conn, row_count, rows_sha256)
-        tmp_path.replace(gz_path)
+        manifest["parts"] = writer.parts
+        for part in writer.parts:
+            (out_dir / f"{part['file']}.tmp").replace(out_dir / part["file"])
         meta_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     except BaseException:
-        tmp_path.unlink(missing_ok=True)
+        writer.close()
+        _delete_parts(out_dir, stamp)
+        meta_path.unlink(missing_ok=True)
         raise
-    return {"written": True, "path": str(gz_path), "row_count": row_count,
-            "code_version": manifest["code_version"]}
+    return {"written": True, "path": str(meta_path), "row_count": row_count,
+            "parts": len(writer.parts), "code_version": manifest["code_version"]}
 
 
-def _revert_new_files(*paths: Path) -> None:
+def _delete_parts(out_dir: Path, stamp: str) -> None:
+    for p in out_dir.glob(f"{stamp}.part*.jsonl.gz*"):
+        p.unlink()
+
+
+def _revert_new_files(meta_path: Path) -> None:
     """Undo file creation if the git add/commit step fails -- mirrors
     ledger_commitment._revert_ledger_append's contract (a retry must see this
     date as not-yet-exported, never permanently orphaned)."""
-    for p in paths:
-        p.unlink(missing_ok=True)
+    meta_path.unlink(missing_ok=True)
+    _delete_parts(meta_path.parent, meta_path.name.split(".")[0])
 
 
 def commit_and_push_paper_export(config: dict[str, Any], conn) -> dict[str, Any]:
     """Write (if new) and commit+push today's paper-export snapshot."""
     written = write_paper_export(conn, config)
+    meta_path = paper_export_manifest_path(config)
+    stamp = meta_path.name.split(".")[0]
     if not written.get("written"):
-        return {"committed": False, **written}
+        # A child killed between the manifest and the commit leaves a complete
+        # export that no commit holds: publish it instead of calling it done.
+        in_head = f"HEAD:{meta_path.relative_to(PROJECT_ROOT).as_posix()}"
+        if not meta_path.exists() or _run_git(
+                ["cat-file", "-e", in_head], PROJECT_ROOT).returncode == 0:
+            return {"committed": False, **written}
+        written["row_count"] = json.loads(meta_path.read_text(encoding="utf-8"))["row_count"]
 
-    gz_path, meta_path = paper_export_paths(config)
-    rel_paths = [str(p.relative_to(PROJECT_ROOT)) for p in (gz_path, meta_path)]
-    # `.stem` on "2026-09-13.jsonl.gz" is "2026-09-13.jsonl", which would put a
-    # container detail into a permanent public commit subject. Take the date.
-    stamp = gz_path.name.split(".")[0]
+    paths = [*sorted(meta_path.parent.glob(f"{stamp}.part*.jsonl.gz")), meta_path]
+    rel_paths = [str(p.relative_to(PROJECT_ROOT)) for p in paths]
 
     try:
         add = _run_git(["add", *rel_paths], PROJECT_ROOT)
         if add.returncode != 0:
-            _revert_new_files(gz_path, meta_path)
+            _revert_new_files(meta_path)
             return {"error": "git_add_failed", "stderr": add.stderr}
 
         commit = _run_git(["commit", "-m", f"Paper export snapshot: {stamp}"], PROJECT_ROOT)
         if commit.returncode != 0:
-            _revert_new_files(gz_path, meta_path)
+            _revert_new_files(meta_path)
             return {"error": "git_commit_failed", "stderr": commit.stderr}
     except Exception as exc:
-        _revert_new_files(gz_path, meta_path)
+        _revert_new_files(meta_path)
         log.exception("paper export git step failed")
         return {"error": "git_step_exception", "detail": str(exc)}
 
-    result: dict[str, Any] = {"committed": True, "path": str(gz_path),
-                              "row_count": written["row_count"]}
+    result: dict[str, Any] = {"committed": True, "path": str(meta_path),
+                              "row_count": written["row_count"], "parts": len(paths) - 1}
     if config.get("paper_export", {}).get("push", True):
         try:
             pushed = push_with_rebase(PROJECT_ROOT)

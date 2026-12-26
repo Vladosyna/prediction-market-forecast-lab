@@ -13,6 +13,7 @@ they're re-analyzing. See EXPORT_PAPER_FIELDS/export_paper_rows below.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 from typing import Any, Iterator
 
@@ -99,24 +100,39 @@ def export_paper_rows(conn) -> Iterator[dict]:
     `resolved_ts` break on input order. Giving the shared query an ORDER BY
     would therefore change the sequence the anytime-valid confidence sequence
     consumes, moving a pre-registered statistic with no change in data.
-    Per-model sorting also bounds memory: `resolved_forecast_rows` already
-    materialises one model's rows, and sorting the whole export at once would
-    hold every resolved forecast in Python dicts -- the shape that OOM-killed
-    four different jobs in v2.11.
+    Memory: a canonical row starts with its category and condition_id (the two
+    first keys in sorted order), so sorting the compact rows by that prefix and
+    then each market's few rows by their full canonical form gives the same
+    order as sorting everything, without a 23-key dict per row held at once
+    (~1.6KB a row, ~1GB for the largest model by 2026-12-20).
     """
-    from lab.eval.run import resolved_forecast_rows
-
     model_ids = [r["model_id"] for r in conn.execute(
         "SELECT DISTINCT model_id FROM forecasts ORDER BY model_id"
     )]
     for model_id in model_ids:
-        projected = []
-        for row in resolved_forecast_rows(conn, model_id, None):
-            # Rows are read-only from 2026-12-04; model_id is set on the copy.
-            projected.append({k: (model_id if k == "model_id" else row[k])
-                              for k in EXPORT_PAPER_FIELDS})
-        projected.sort(key=canonical_row)
-        yield from projected
+        # Its own generator, so one model's rows are freed before the next
+        # model's are read.
+        yield from _model_paper_rows(conn, model_id)
+
+
+def _model_paper_rows(conn, model_id: str) -> Iterator[dict]:
+    from lab.eval.run import resolved_forecast_rows
+
+    prefixes: dict[str, str] = {}
+
+    def market_prefix(row) -> str:
+        cid = row["condition_id"]
+        if cid not in prefixes:
+            prefixes[cid] = json.dumps(row["category"]) + json.dumps(cid)
+        return prefixes[cid]
+
+    rows = resolved_forecast_rows(conn, model_id, None)
+    rows.sort(key=market_prefix)
+    for _, market_rows in itertools.groupby(rows, key=market_prefix):
+        # Rows are read-only from 2026-12-04; model_id is set on the copy.
+        yield from sorted(
+            ({k: (model_id if k == "model_id" else row[k]) for k in EXPORT_PAPER_FIELDS}
+             for row in market_rows), key=canonical_row)
 
 
 def canonical_row(row: dict) -> str:

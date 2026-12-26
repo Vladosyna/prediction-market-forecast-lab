@@ -768,7 +768,10 @@ def _build_analytics_services(config: dict[str, Any]) -> dict[str, Callable[[], 
         await _run("pmxt_verify", lambda: asyncio.to_thread(analytics.run_pmxt_verify_job, config))
 
     async def run_paper_export_service() -> None:
-        await _run("paper_export", lambda: asyncio.to_thread(analytics.run_paper_export_job, config))
+        # In a child from 2027-01: it held ~1GB for the largest model inside
+        # the collector, seven minutes a week, under a 1.4GiB cap.
+        await _run("paper_export", lambda: _run_lab_command_out_of_process(
+            "export", "--paper", "--publish"))
 
     return {
         "forecast": run_forecast_service,
