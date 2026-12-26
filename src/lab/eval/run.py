@@ -648,6 +648,31 @@ def _before_end_date(rows: list[dict]) -> list[dict]:
                     and d <= 0)]
 
 
+@functools.lru_cache(maxsize=1)
+def _commitment_times() -> dict[str, datetime]:
+    """Forecast date -> when its hash was committed. Two hosts committed three
+    July dates; the later one counts, so a row is never credited with a proof
+    that may belong to the other host's ledger."""
+    from lab.util import PROJECT_ROOT
+
+    out: dict[str, datetime] = {}
+    with open(PROJECT_ROOT / "docs" / "ledger_commitments.jsonl", encoding="utf-8") as fh:
+        for line in filter(str.strip, fh):
+            record = json.loads(line)
+            at = datetime.fromisoformat(record["committed_ts"])
+            out[record["date"]] = max(at, out.get(record["date"], at))
+    return out
+
+
+def _committed_before_resolution(rows: list[dict]) -> list[dict]:
+    """PAP 9.55: only rows whose hash was public before the market resolved, by
+    the venue's own resolution time where recorded, else the lab's."""
+    committed = _commitment_times()
+    return [r for r in rows
+            if (at := committed.get(r["forecast_ts"][:10])) is not None
+            and at < datetime.fromisoformat(r.get("venue_resolved_ts") or r["resolved_ts"])]
+
+
 def _since(day: str) -> Callable[[list[dict]], list[dict]]:
     return lambda rows: [r for r in rows if r["forecast_ts"][:10] >= day]
 
@@ -676,6 +701,12 @@ ROBUSTNESS_CHECKS: dict[str, dict[str, Any]] = {
     # 9.35: everything resolved by tonight, early resolutions included -- the
     # rule every row was scored under until 2026-09-29, kept as a sensitivity.
     "uncensored": {"pap": "9.35", "suffix": "_uncensored", "censor": False},
+    # 9.55: hash published before the outcome; stated horizon frozen in the row.
+    "committed_before_resolution": {"pap": "9.55", "suffix": "_committed_before_resolution",
+                                    "filter": _committed_before_resolution},
+    "frozen_horizon": {
+        "pap": "9.55", "suffix": "_frozen_horizon",
+        "filter": lambda rows: [r for r in rows if r["days_to_resolution_at_ts"] is not None]},
 }
 
 

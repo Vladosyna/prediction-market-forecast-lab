@@ -704,6 +704,30 @@ with final payouts available. The backlog is recoverable in full, and a single
 
 ---
 
+## The confirmatory analysis (January 2027)
+
+PAP 9.52-9.55; code in `src/lab/eval/confirmatory.py`. By hand only: nothing here belongs in the
+nightly evaluation, the weekly report or the dashboard before 2027-01-31. Neither command prints a
+result, and `lab confirm` refuses real outcomes before the analysis instant.
+
+1. **Before 2027-01-25:** the code is on GitHub under a tag, so its date precedes the results.
+2. **Rehearsal, any day before the run.** `scripts/make_rehearsal_db.py SOURCE COPY` copies the
+   database and replaces every payout in the copy with a random one. Put the copy at `data/lab.db`
+   of a separate checkout and run steps 3-5 there; keep only the run time and the errors.
+3. **After 2027-01-01, once:** `lab confirm-constants` writes `docs/confirmatory_constants.json`
+   (the interval scale of every cell) from prices and stated end dates, never from outcomes. Commit
+   and push it before 2027-01-31. It refuses to overwrite the file.
+4. **After 2027-01-31 00:00 UTC, once, on one frozen copy of the database.** Step 5 compares two
+   programs, and venues keep editing event groupings and end dates, so both must read the same copy:
+   `lab confirm --as-of 2027-01-31T00:00:00+00:00 --out results.json`, then `lab export --paper`
+   from that copy.
+5. `python scripts/independent_check.py EXPORT --constants docs/confirmatory_constants.json
+   --as-of 2027-01-31T00:00:00+00:00 --compare results.json` recomputes H1, H2's six cells and both
+   slopes from the export without the lab's code. It names what differs and exits 1. Do not report
+   a number the two disagree on until the cause is found.
+
+---
+
 ## Backup-restore drill log
 
 One-time now, then quarterly per this runbook: restore `data\` from the private backup

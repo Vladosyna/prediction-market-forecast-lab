@@ -246,6 +246,76 @@ def eval(
         )
 
 
+@app.command("confirm-constants")
+def confirm_constants_cmd(
+    out: str = typer.Option("docs/confirmatory_constants.json", help="File to write."),
+) -> None:
+    """Fix the interval scale (rho) of every confirmatory cell, without outcomes (PAP 9.52).
+
+    Run once, after the freeze and before the analysis instant, and commit the
+    file. It reads forecasts and markets, never resolutions."""
+    from pathlib import Path
+
+    from lab.eval.confirmatory import design_constants
+    from lab.eval.run import CONFIRMATORY_AS_OF, CONFIRMATORY_END
+    from lab.process_guard import code_version
+    from lab.store import db
+    from lab.util import now_utc_iso
+
+    if now_utc_iso() <= CONFIRMATORY_END:
+        typer.secho(f"the confirmatory window is open until {CONFIRMATORY_END}: "
+                    "its forecasts are not all made yet", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1)
+    if Path(out).exists():
+        typer.secho(f"{out} exists: the constants are computed once", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1)
+    config = load_config()
+    conn = db.connect(config["storage"]["db_path"])
+    try:
+        cells = design_constants(conn, config, CONFIRMATORY_AS_OF)
+    finally:
+        conn.close()
+    Path(out).write_text(json.dumps(
+        {"as_of": CONFIRMATORY_AS_OF, "computed_at": now_utc_iso(),
+         "code_version": code_version(), "cells": cells}, indent=1), encoding="utf-8")
+    typer.echo(f"confirm-constants: {len(cells)} cells -> {out}")
+
+
+@app.command()
+def confirm(
+    as_of: str = typer.Option(..., "--as-of", help="The analysis instant (PAP 9.40)."),
+    constants: str = typer.Option("docs/confirmatory_constants.json",
+                                  help="File written by confirm-constants."),
+    out: str = typer.Option(..., help="JSON file for the results."),
+) -> None:
+    """The confirmatory analysis of PAP 9.52-9.55. Run by hand, once.
+
+    Refuses real outcomes before the analysis instant. Prints no result, only
+    where the file is and how long it took."""
+    import time
+    from pathlib import Path
+
+    from lab.eval.confirmatory import run_confirmatory
+    from lab.store import db
+
+    config = load_config()
+    fixed = json.loads(Path(constants).read_text(encoding="utf-8"))
+    if fixed["as_of"] != as_of:
+        raise typer.BadParameter(f"{constants} was computed for {fixed['as_of']}")
+    conn = db.connect(config["storage"]["db_path"])
+    started = time.monotonic()
+    try:
+        result = run_confirmatory(conn, config, as_of, fixed["cells"])
+    except RuntimeError as exc:
+        typer.secho(str(exc), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from None
+    finally:
+        conn.close()
+    Path(out).write_text(json.dumps(result, indent=1), encoding="utf-8")
+    typer.echo(f"confirm: {len(result['matrix'])} cells, {len(result['robustness'])} checks "
+               f"-> {out} in {time.monotonic() - started:.0f} s")
+
+
 @app.command()
 def report() -> None:
     """Render the static HTML report from evaluation results."""
