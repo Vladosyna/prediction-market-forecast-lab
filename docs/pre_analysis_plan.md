@@ -2082,3 +2082,227 @@ venue's own time, so neither depends on it.
 
 **Standing under this plan.** Which outcomes were missing depended on a status field and on the
 venue's archive, not on the direction of any forecast. No skill estimate was consulted.
+
+**Addendum 9.52 (2026-12-26).** The confidence sequence that decides every hypothesis is scaled
+wrongly, and is about twenty times wider than the data warrant for the recalibration models. The
+scale is corrected here. The interval as originally coded is reported beside it. The correction does
+not make H1 easy to support, and this addendum says how far from it.
+
+**What is wrong.** `eval/anytime.py` uses the normal-mixture boundary of Howard et al. (2021),
+`u(v) = sqrt((v + rho) log((v + rho) / (alpha^2 rho)))`, where `v` is the variance process: `t`
+times the sample variance. Their Proposition 3(a) chooses `rho` for a target value of `v`. The code
+passes it the number of clusters. The two agree only if a paired Brier difference has variance 1. In
+H1's stratum its design standard deviation is about 0.012, so `rho` is about 7,000 times too large,
+`v` is negligible beside it, and the half-width is close to `0.85 / sqrt(n)` whatever the data are.
+At 268 clusters that gives ±0.052, the "roughly ±0.05" of 9.31; the ±0.02 that 9.40 projected, and
+its statement that H1 "is a test with real power", rest on the same formula. The unit test did not
+catch it because its simulated differences have a standard deviation of 0.17, not 0.012: it checks
+that the interval covers zero, which an interval that is too wide always does.
+
+**What it does.** No claim already made is threatened, since the interval errs on the wide side. But
+no recalibration claim could realistically be reached. In H1's cell the best mean skill any set of
+outcomes could produce, with every market resolving in the model's favour, is 0.022. The half-width
+is ±0.028 at today's size and would still be ±0.021 at the size projected for the 9.40 instant.
+
+| Cell, clusters scoreable on 2026-12-20 | n | Half-width as coded | Half-width, scaled | Skill if the model is exactly right |
+|---|---|---|---|---|
+| H1, `m1_debiased`, Polymarket, ≥30 days | 947 | ±0.0278 | ±0.0012 | 0.0003 |
+| H2, `m1_debiased`, Kalshi economics | 1,009 | ±0.0269 | ±0.0014 | 0.0004 |
+| H2, `m1_debiased`, Kalshi weather | 1,334 | ±0.0234 | ±0.0012 | 0.0004 |
+| H2, `m1_debiased`, Polymarket weather | 699 | ±0.0323 | ±0.0017 | 0.0004 |
+| H2, `m1_debiased`, Polymarket economics | 150 | ±0.0698 | ±0.0044 | 0.0005 |
+
+The last column is the mean of `(p_market - p_model)^2`. It is not a ceiling: if prices are wrong by
+more than the model assumes, in the direction it assumes, skill is larger. The same defect applies
+to the null control, which cannot flag a broken harness at this width, to `net_growth` (9.41), and
+to the promotion and rollback gates.
+
+**The correction.** `rho = n s^2 / m`, with `m` as in Proposition 3(a). Both inputs are fixed without
+outcomes. `n` is the number of event clusters whose stated end is at least seven days before the 9.40
+instant. `s^2` is the design variance: the mean over clusters of the squared cluster average of
+`2 |p_market - p_model| sqrt(p_market (1 - p_market))`, which treats the rows of a cluster as
+perfectly correlated. For `net_growth`, `s^2` is the same quantity computed from the two possible
+payoffs of each bet at the market's price. `rho` is one constant per cell and is no longer recomputed
+as `n` grows, which the time-uniform guarantee also requires. The estimator, the clustering, the
+entry order and the tiers are unchanged. The precision-weighted check of §3 is unchanged too, and is
+still required. The learning loop's gates keep the old interval until the 9.40 instant; under 9.45
+no model a hypothesis rests on is promoted before then.
+
+**Check.** On H1's real price pairs with simulated outcomes (1,000 replications for each of eight
+true calibration slopes from 0.5 to 1.32, at 1,430 clusters), the corrected sequence missed the true
+mean at some look with n ≥ 200 in at most 1.8% of runs, against the nominal 5%.
+
+**What the corrected test can and cannot show.** H1's stratum is projected at up to 1,646 clusters at
+the 9.40 instant, from forecasts already made (9.40 projected 1,430). At that size:
+
+| True slope of Polymarket prices, ≥30 days | Mean skill of `m1_debiased` | H1 supported | Interval wholly below zero |
+|---|---|---|---|
+| exactly what `m1_debiased` assumes | +0.0003 | 4% | 0% |
+| 0.70 | +0.0012 | 94% | 0% |
+| 0.80 | +0.0006 | 25% | 0% |
+| 1.00 | −0.0003 | 0% | 8% |
+| 1.083 | −0.0007 | 0% | 53% |
+| 1.32 | −0.0014 | 0% | 100% |
+
+So even if `m1_debiased` is exactly right, H1 will almost certainly not be supported. An interval
+that covers zero is therefore not evidence against the model, and the paper will report the interval
+as a bound, as 9.31 commits. H2 has more room on Kalshi: at the level set in 9.54, a true slope of
+0.8 is detected in about 70% of runs in economics and in weather, against at most 4% if the model is
+exactly right.
+
+**Direction, stated because it is the obvious objection.** This correction adds power, so it deserves
+more suspicion than 9.25 or 9.33. Three things limit the concern. The defect is a unit error visible
+in the code. The new constants use no outcomes. And the one H1 point estimate this plan has published
+(9.31, −0.003) is against the hypothesis. Both intervals will be reported in every table, and any
+claim that holds only under the corrected one will say so.
+
+**What was seen before this was written.** Skill estimates for the affected cells existed and some had
+been seen. The nightly evaluation computes them, H1's horizon buckets since 2026-08-10 (9.13), and
+the weekly report prints every cell with its interval. During maintenance done with an AI assistant,
+`m1_debiased`'s skill in the 30–90-day bucket was printed on 2026-08-11 and 2026-08-17, under the
+realized-horizon definition 9.31 later replaced, and was negative both times. Its pooled confirmatory
+statistic on each venue was printed on 2026-12-24, during the restore drill. The author states that
+they have not looked at other H1 or H2 results in the reports or the dashboard for many months;
+earlier looks are not excluded. The correction was derived from the code and from prices, not from
+any of these.
+
+**How the figures in 9.52–9.55 were computed, and what is not yet in the code.** They come from the
+public export of 2026-12-20, with the outcome field discarded on reading and every outcome that was
+needed simulated, and from counts of clusters and rows in the database on 2026-12-26. Sports, the
+null control, is left out of H1's cells. None of the changes in these four addenda is in the code on
+this date. They will be written and tested before the 9.40 instant, and until then the nightly
+evaluation keeps the interval as originally coded.
+
+**Addendum 9.53 (2026-12-26).** H1's models do not make the correction H1 describes. H1's registered
+test stands and is reported. Direct tests of its premise are added.
+
+**What was found.** §2 states that prices are underconfident at long horizons, with a calibration
+slope above 1, and predicts that `m1_debiased` and `m1_hier@polymarket` profit from it. The curve in
+production (`m1_curves` v1, active since 2026-07-03; it can be recovered from the published prices
+and forecasts) has a slope below 1 in every bucket:
+
+| Stated horizon | alpha | beta |
+|---|---|---|
+| <7 days | +0.024 | 0.901 |
+| 7–30 days | +0.091 | 0.908 |
+| 30–90 days | +0.050 | 0.953 |
+| >90 days | −0.176 | 0.882 |
+
+It pulls prices toward one-half, a correction for overconfidence. `m1_hier@polymarket` applies the
+same curve to three decimals.
+
+**Consequence.** A positive H1 result would be evidence against the documented anomaly, and a
+negative one could be evidence for it. Neither will be described as the anomaly persisting or
+decaying.
+
+**A correction about the published figure.** The slope of 1.32 beyond one month in Le (2026,
+arXiv:2602.19520, §5.1) is a mean over that paper's Kalshi cells. It is not a Polymarket estimate.
+Its Polymarket slopes beyond one month (Table 19) are 1.08 for politics, 1.07 for crypto and 1.34 for
+sports. H1 is stated over Polymarket, where 595 of the 969 clusters below are politics and none are
+sports, so 1.32 is not the benchmark there.
+
+**The added statistics (secondary, registered late).** The calibration slope of the market's own
+price: a logistic regression of the outcome on `logit(p_market)` over `m0_market` rows with stated
+horizon ≥30 days, in the confirmatory window, under 9.35's censoring and at 9.40's instant, with the
+Kalshi exclusion windows applied and the sports control left out. Each event cluster has total weight
+1, and standard errors are clustered by event. One estimate and one 95% interval per venue, computed
+once.
+
+| Venue | Clusters on 2026-12-20 | Published benchmark | Excludes 1 if the benchmark is true | Excludes the benchmark if the true slope is 1 |
+|---|---|---|---|---|
+| Kalshi | 551 | 1.32 | 100% | 100% |
+| Polymarket | 969 | 1.08 (politics) | 31% | 43% |
+
+The last two columns are from 300 simulations on the actual prices with simulated outcomes. Both
+samples will be larger at the 9.40 instant.
+
+- **Kalshi** is the test of whether the published horizon effect is present after publication, on the
+  venue where it was estimated. An interval above 1 says it is present. An interval that contains 1
+  and excludes 1.32 rules out the published magnitude. The benchmark suits this sample: weighting
+  Table 4's slopes beyond one month (politics 1.73, weather 1.37, finance 1.20, entertainment 0.96)
+  by our clusters, with finance standing in for economics, gives 1.30.
+- **Polymarket** is reported as a bound. This sample cannot reliably separate 1.08 from 1, and an
+  interval that contains 1 will not be described as the anomaly having disappeared.
+
+Neither statistic decides H1 or H2.
+
+**Differences from Le (2026)**, to be stated beside the result. That paper averages over domain and
+trade-size cells and measures time to the market's close; these estimates weight events equally and
+use the stated horizon. Kalshi often sets a close long after the event, so 9.35's censoring keeps 551
+of the 2,912 Kalshi clusters that have such forecasts and an outcome. The realized-horizon version is
+reported alongside, since 9.31 showed that the definition moves the calibration gap by itself.
+
+**What was seen before this was written.** Neither slope has been computed on forecasts made after
+2026-07-06; the author confirms this. Related quantities were known: the market's mean calibration
+gap and YES rate in the Polymarket stratum (9.31, 9.35); the reliability diagrams in every weekly
+report, which pool all horizons; and a refit of M1's curves on 2026-07-07 to a larger sample of the
+same historical dataset, which ends in 2025, with slopes of 1.019 at 30–90 days and 1.017 beyond 90.
+That refit was not promoted.
+
+**Addendum 9.54 (2026-12-26).** Which cell decides each hypothesis, and the correction for testing
+several.
+
+This plan has no rule for multiple tests. H1 is written over two models and "the ≥30-day horizon
+buckets", which the code evaluates one at a time; 9.31, 9.35 and 9.40 treat them as one stratum, and
+no code computes it. H2 is "supported for a model, venue and category" (9.41), which allows up to
+twelve chances.
+
+- **H1** is decided by one cell: `m1_debiased`, Polymarket, stated horizon ≥30 days, pooled, at alpha
+  = 0.05. That is the first model §2 names and the stratum 9.40 counts. The two buckets and
+  `m1_hier@polymarket` are descriptive.
+- **H2** is decided over six cells: `m1_debiased` in economics and weather on Polymarket and on
+  Kalshi, and `m1_hier@kalshi` in both categories. Each is tested at alpha = 0.05/6, which widens the
+  interval by a factor of 1.19. The net-of-cost leg of 9.41 uses the same six cells and the same
+  alpha. The precision-weighted check stays at 95%.
+- `m1_hier@polymarket` duplicates `m1_debiased` and is descriptive. `m1_hier@kalshi` does not: its
+  curves differ beyond seven days, and 57–69% of its H2 forecasts differ from `m1_debiased`'s in the
+  third decimal.
+- The honesty tiers of §3 still apply. `m5_nowcast` holds 24, 25 and 53 clusters in its three cells
+  and is reported as INSUFFICIENT. Polymarket economics holds 150 for `m1_debiased`; it stays among
+  the six, but if it is below 200 at the 9.40 instant it cannot support H2.
+- H2 is supported only if at least one of the six passes, and the paper names which.
+
+**What was seen before this was written.** The same as in 9.52. The cells were chosen from the wording
+of §2 and from cluster counts.
+
+**Addendum 9.55 (2026-12-26).** Four limits on what this plan has promised.
+
+**Some forecasts were committed after their market had resolved.** The nightly commitment covers the
+previous UTC day, so a forecast made at 02:00 is hashed about 26 hours later, and thirteen
+commitments were made more than a day late (at most 95 hours). For markets that resolve within a day
+or two the hash does not prove precedence. The share of rows whose resolution is no later than their
+commitment, taking the venue's own resolution time where it was recorded and the lab's otherwise, so
+a lower bound:
+
+| Rows of `m1_debiased` | Share |
+|---|---|
+| H1, Polymarket ≥30 days | 0.05% (22 of 44,369) |
+| H2, Kalshi economics | 11.8% |
+| H2, Kalshi weather | 9.8% |
+| H2, Polymarket economics | 2.1% |
+| H2, Polymarket weather | 26.4% |
+
+A robustness check, `committed_before_resolution`, re-runs the matrix without these rows. The paper
+will not say that every forecast was provably committed before its outcome. The commitment time used
+is the one recorded in the file; at least one commitment (2026-09-06) was published two days after it
+(9.28).
+
+**Most of H1's horizons are reconstructed.** The stated horizon has been frozen in each row only since
+2026-09-25; earlier rows use the end date the market carries now (9.31). On 2026-12-20 that was 89% of
+the scored rows in H1's stratum. Among Polymarket rows with a frozen horizon of at least 30 days,
+7.6% later had their end date moved earlier by more than a day. If venues move a date because the
+event has happened, such rows are placed by the outcome. A robustness check, `frozen_horizon`, re-runs
+the matrix on rows with a frozen horizon only (438 of the 969 clusters on 2026-12-20). On Kalshi the
+same movement affects 0.3% of rows.
+
+**9.3(b) cannot be run.** Which Polymarket markets were eligible for holding rewards was never
+collected, and Kalshi's yield applies to the whole venue. The per-venue split is reported in its
+place and is not a test of the settlement-discount mechanism. 9.3(a) is unaffected.
+
+**The replication dataset may exceed GitHub's file limit.** The export was 66.6 MB on 2026-12-20, at
+24.4 bytes a row. Forecasts already made on markets stated to end by 2027-01-30 would bring it to
+about 3.6 million rows, or 88 MB, most of the increase arriving in one week with the markets that end
+around 1 January. Markets listed from now on add to that, so it will come close to 100 MB and may
+pass it. An export over 100 MB blocked every push from this host in September (9.28). From January
+the export will be published in parts under 50 MB, with one digest over the whole. The 2027-01-31
+dataset will also be archived with a DOI.
