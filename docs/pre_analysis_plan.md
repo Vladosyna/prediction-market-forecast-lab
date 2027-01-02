@@ -2351,3 +2351,78 @@ multiplied by G/(G − 1), where G is the number of event clusters.
 **What was seen before this was written.** No H1, H2 or slope statistic was computed for this addendum.
 The counts above use resolution times, not outcomes. The code for 9.52–9.55 is public since today on the
 branch `confirmatory` and has been run on simulated outcomes only.
+
+**Addendum 9.57 (2027-01-02).** Two corrections to 9.48. `m7_crossvenue` wrote forecasts on three of
+the twelve November days that 9.48 lists as having none, and some forecast passes of that period ran
+for days, not hours. No hypothesis, cell, rule or exclusion changes.
+
+**The days.** 9.48 says that no model wrote a forecast on 2026-11-06, 11-08, 11-09, 11-11, 11-12 and
+11-14..11-20. That holds for nine of the twelve. On the other three M7 wrote, and no other model did:
+135 forecasts on 11-06, 130 on 11-12 and 124 on 11-16. The rows, one per market, have been in the
+ledger and in the public commitments for those dates since November, and the three commitments verify
+against the database. They stay in every statistic. `m1_debiased` and `m1_hier@kalshi`, which decide H1
+and H2 (9.54), wrote nothing on any of the twelve days, as 9.48 says. H3, which rests on M7, has been
+exploratory since 9.24.
+
+**The length of the passes.** 9.48 says the forecast pass took 7–10 hours on some days. The ledger shows
+more. The base models stamp their rows with the moment their prices were frozen; M7 runs after them and
+stamps its rows with its own clock, so the distance between the two bounds how long the base step took.
+Six passes took more than a day:
+
+| Base forecasts stamped (UTC) | M7 step (UTC) | Hours |
+|---|---|---|
+| 11-05 13:29 | 11-06 18:51 | 29 |
+| 11-07 00:29 | 11-10 10:02 | 82 |
+| 11-10 14:29 | 11-12 18:28 | 52 |
+| 11-13 00:29 | 11-16 21:31 | 93 |
+| 11-25 00:10 | 11-26 01:15 | 25 |
+| 11-26 05:11 | 11-27 07:19 | 26 |
+
+The other passes that reached M7 between 2026-11-02 and 12-07 took 2 to 22 hours. Since 12-08 a pass
+takes about a quarter of an hour. Two things follow for the forecasts of the long passes.
+- They were written later than their time stamp, by up to the hours above. The recalibration models
+  compute from the frozen price alone, so nothing later entered them. Where a market had resolved before
+  its row was hashed, `committed_before_resolution` (9.55, 9.56) leaves the row out, because it goes by
+  the time of the commitment.
+- `m5_nowcast` fetches its weather and macro inputs when it reaches a market, so its forecasts in these
+  passes may use inputs newer than their time stamp. No check removes them. M5 decides no hypothesis and
+  is reported as INSUFFICIENT (9.54), and its figures will carry this note. `m3_evidence` drops articles
+  published after the stamp (9.38).
+
+**How it was found, and what was seen.** On 2027-01-02 the day counts of 9.48 were compared with the
+public commitments and did not match. Row counts, time stamps and hashes were read; no outcome and no
+skill estimate was.
+
+**Addendum 9.58 (2027-01-02).** Kalshi's taker fee is charged on the first confirmatory day as well.
+This replaces the last assumption of 9.50. No hypothesis, cell, rule or exclusion changes.
+
+**What was wrong.** Kalshi's entry in `data/fee_schedule.yaml` began on 2026-07-07, the date printed on
+the schedule fetched on 2026-07-09, while the window opens on 2026-07-06. 9.50 recorded that the
+forecasts of that day are priced without a fee and left it so. They are 867 rows each of `m1_debiased`
+and `m1_hier@kalshi`, all in economics, and about 750 of each have a listed end date early enough to be
+scored at the analysis instant. A missing fee works in H2's favour, and the fee can be sourced.
+
+**The source.** Kalshi's previous schedule is marked "Last updated and effective: Feb 5, 2026" and was
+still posted on 2026-06-12
+(https://web.archive.org/web/20260612075630/https://kalshi.com/docs/kalshi-fee-schedule.pdf). Its
+general taker coefficient is 0.07, the same as in the July schedule. Whether another version was posted
+between 06-12 and 07-07 was not checked in the archive. Kalshi's public record of fee changes by series
+(`/series/fee_changes`) lists none in June or July for the series of these 867 markets, except
+`KXGDPYEAR`, which became free on 2026-07-28.
+
+**What changes.** Kalshi's entry now begins on 2026-02-05 at the same 0.07. `net_growth` of the two
+Kalshi economics cells of H2 (9.54) is charged on 2026-07-06 as on every other day. **This raises the
+cost and so works against H2.** The Brier statistics, H1 and the calibration slopes do not use the fee.
+The lab's code and the separate program of 9.56 read the same file.
+
+**What stays approximate.** The file has one rate per category, and Kalshi can free a single series. Among
+the series this lab files under economics or weather, that record and the venue's current series list
+show three: `KXGDPYEAR`, free since 2026-07-28, and `KXCITRINI` and `KXLAYOFFSYINFO`, free since
+2026-02-26. They are charged 0.07, which overstates their cost. Every market of the three has a listed
+end date after 2027-02-27, so under the censoring of 9.35 none of their forecasts is scored at the
+analysis instant.
+
+**Standing under this plan.** The rule of 9.41, touch plus the venue's fee, is unchanged. Rows of
+`eval_runs` written earlier keep their values, and the confirmatory analysis recomputes every value from
+the ledger. The correction rests on the venue's documents and on counts of forecasts. No outcome and no
+value of `net_growth` was looked at before or while making it.

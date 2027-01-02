@@ -63,21 +63,21 @@ def _instrument(monkeypatch, config, durations):
         ("run_ledger_commitment_job", "ledger"), ("run_shadow_job", "shadow"),
         ("run_map_propose_job", "map_propose"),
         ("run_pmxt_verify_job", "pmxt_verify"),
-        ("run_paper_export_job", "paper_export"),
     ]:
         monkeypatch.setattr(analytics, attr, _make(name))
 
     # report, forecast and eval no longer call a jobs.* function at all -- they
     # spawn `lab <cmd>` in a child process (runner._run_lab_command_out_of_process,
     # after each took the host down: report 2026-07-28, forecast/eval
-    # 2026-10-07 and 10-09; learn has had its own systemd unit since 08-05).
+    # 2026-10-07 and 10-09; the paper export from 2027-01; learn has had its
+    # own systemd unit since 08-05).
     # Patch that path too, or they run real subprocesses here and, worse, drop
     # out of the serialization check entirely -- which is exactly how report
     # silently stopped being covered by this test on 2026-07-28.
     from lab.collect import runner as runner_mod
 
     async def _fake_out_of_process(*args):
-        _make(args[0])(config)
+        _make("paper_export" if args[0] == "export" else args[0])(config)
 
     monkeypatch.setattr(runner_mod, "_run_lab_command_out_of_process", _fake_out_of_process)
 

@@ -25,7 +25,7 @@ def test_taker_rate_falls_back_to_default_category():
 
 
 def test_taker_rate_selects_latest_entry_as_of_date():
-    """Kalshi's rate changed from 0.05 to 0.07 effective 2026-07-07 -- a
+    """The fixture's invented 0.05 gives way to 0.07 on 2026-07-07 -- a
     lookup before that date gets the old rate, on/after gets the new one."""
     assert taker_rate_for(SCHEDULE, "kalshi", "default", "2026-07-06") == pytest.approx(0.05)
     assert taker_rate_for(SCHEDULE, "kalshi", "default", "2026-07-07") == pytest.approx(0.07)
@@ -72,3 +72,13 @@ def test_the_venues_autumn_fee_changes_apply_from_their_dates():
     assert rate("politics", after) == rate("a category with no entry", after) == 0.05
     assert rate("geopolitics", before) == rate("geopolitics", after) == 0.0
     assert taker_rate_for(data, "kalshi", "economics", after) == pytest.approx(0.07)
+
+
+def test_kalshi_is_charged_from_the_first_confirmatory_day():
+    """PAP 9.58: the entry used to begin on 2026-07-07, so the 2026-07-06
+    forecasts were priced without a fee."""
+    from lab.eval.run import CONFIRMATORY_START
+
+    data = load_fee_schedule()
+    for category in ("economics", "weather"):
+        assert taker_rate_for(data, "kalshi", category, CONFIRMATORY_START) == pytest.approx(0.07)

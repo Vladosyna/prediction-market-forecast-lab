@@ -58,6 +58,7 @@ else needs redacting.
 | `row_count` | Number of rows in the JSONL file. |
 | `rows_sha256` | **Present from 2026-09-08 only.** sha256 over the newline-joined canonical rows — each row as sorted-key compact JSON, the same convention `docs/ledger_commitments.jsonl` uses. Verify with `python scripts/verify_paper_export.py <path>`. The exports published 2026-07-10 … 2026-08-30 carry no such field and are checkable only by line count; the verifier says so out loud rather than passing quietly. |
 | `fields` | The exact field list above, for a quick sanity check against this document. |
+| `parts` | **Weekly snapshots from 2027-01-03 only.** The dataset's files in order, each as `{"file", "rows"}`. `row_count` and `rows_sha256` cover all parts together. |
 
 **What the digest proves, and what it does not.** It proves the file is the file
 that was written. It does **not** prove the rows are immutable: `event_id`,
@@ -81,20 +82,27 @@ public repo, using the exact schema and manifest fields documented above. The
 deployed schedule is `paper_export.cron` in `config.yaml`, currently
 `"0 11 * * sun"` (Sundays, 11:00 UTC). See `src/lab/paper_export.py`.
 
-**The container changed on 2026-09-08, and the split date matters when you
-read these files:**
+**The container changed twice, and the dates matter when you read these
+files:**
 
 | Dates | File |
 |---|---|
 | `2026-07-10` … `2026-08-30` | `YYYY-MM-DD.jsonl` + `YYYY-MM-DD.jsonl.meta.json` |
-| `2026-09-13` onward | `YYYY-MM-DD.jsonl.gz` + `YYYY-MM-DD.jsonl.gz.meta.json` |
+| `2026-09-13` … `2026-12-27` | `YYYY-MM-DD.jsonl.gz` + `YYYY-MM-DD.jsonl.gz.meta.json` |
+| `2027-01-03` onward | `YYYY-MM-DD.part01.jsonl.gz`, `.part02…` + `YYYY-MM-DD.meta.json` |
 
 A consumer globbing `*.jsonl` therefore gets a **silent partial read** of the
-series — glob both, or `zcat`/`gzip.open` the newer half. Decompress with
+series, and one part is not a dataset: read every file the manifest's `parts`
+lists, in order (`zcat YYYY-MM-DD.part*.jsonl.gz` does exactly that). Parts are
+cut between rows, so each is also readable alone. To check a snapshot:
+`python scripts/verify_paper_export.py docs/paper_exports/YYYY-MM-DD.meta.json`.
+Decompress with
 `gzip.open(path, "rt", encoding="utf-8")` (Python) or `zcat` (shell); each
 line is the same JSON object documented above, and the schema is unchanged.
 
-The switch was forced, not stylistic: the snapshot is a full cumulative
+Both switches were forced, not stylistic. The parts (each under 50 MB, PAP
+9.55) came when the single file, 66.6 MB on 2026-12-20, was heading for the
+same limit again. The first: the snapshot is a full cumulative
 re-dump, so it grew from 0.67 MB (2026-07-10) to 115 MB (2026-09-06) and
 crossed GitHub's 100 MB per-file hard limit, at which point the pre-receive
 hook refused the whole push. Earlier files stay plain and stay published —

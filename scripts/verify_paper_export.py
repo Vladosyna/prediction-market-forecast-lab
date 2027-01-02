@@ -6,15 +6,19 @@ through a validation script". There was no such script until 2026-09-08, and
 until the same date no manifest field hashed the content either -- so a
 published export was checkable only by counting its lines.
 
+    python scripts/verify_paper_export.py docs/paper_exports/2027-01-03.meta.json
     python scripts/verify_paper_export.py docs/paper_exports/2026-09-13.jsonl.gz
 
-Reads plain `.jsonl` and gzipped `.jsonl.gz` alike, finds `<path>.meta.json`
-beside it, and checks:
+From 2027-01-03 an export is a manifest plus the `.partNN.jsonl.gz` files it
+lists: name the manifest, and the parts are read in its order as one dataset.
+Before that it is one plain `.jsonl` or gzipped `.jsonl.gz` file: name the
+file, and `<path>.meta.json` is found beside it. Checks:
 
   1. every line parses as JSON;
   2. every row has exactly the manifest's own `fields`, no more and no fewer;
   3. the row count matches `row_count`;
-  4. sha256 over the newline-joined canonical rows matches `rows_sha256`.
+  4. sha256 over the newline-joined canonical rows matches `rows_sha256`
+     (one digest over all parts together).
 
 Check 4 is skipped, loudly, for the exports published before the digest
 existed (2026-07-10 .. 2026-08-30) -- those manifests carry no `rows_sha256`,
@@ -50,8 +54,16 @@ def _open_text(path: Path):
     return open(path, "r", encoding="utf-8")
 
 
+def _numbered_lines(files: list[Path]):
+    for f in files:
+        with _open_text(f) as fh:
+            for lineno, line in enumerate(fh, 1):
+                yield f"{f.name} line {lineno}", line
+
+
 def verify(path: Path) -> int:
-    meta_path = Path(f"{path}.meta.json")
+    named_manifest = path.name.endswith(".meta.json")
+    meta_path = path if named_manifest else Path(f"{path}.meta.json")
     if not path.exists():
         print(f"FAIL: {path} does not exist", file=sys.stderr)
         return 2
@@ -66,33 +78,39 @@ def verify(path: Path) -> int:
         print("FAIL: manifest carries no field list", file=sys.stderr)
         return 1
 
+    if not named_manifest:
+        files = [path]
+    elif "parts" in manifest:
+        files = [meta_path.parent / part["file"] for part in manifest["parts"]]
+    else:
+        files = [Path(str(meta_path)[:-len(".meta.json")])]
+
     digest = hashlib.sha256()
     n = 0
     bad_fields = 0
     try:
-        with _open_text(path) as fh:
-            for lineno, line in enumerate(fh, 1):
-                line = line.rstrip("\n")
-                if not line:
-                    continue
-                try:
-                    row = json.loads(line)
-                except json.JSONDecodeError as exc:
-                    print(f"FAIL: line {lineno} is not valid JSON: {exc}", file=sys.stderr)
-                    return 1
-                if list(row.keys()) != list(fields) and bad_fields < 3:
-                    if sorted(row.keys()) != sorted(fields):
-                        print(f"FAIL: line {lineno} field set differs from the manifest: "
-                              f"extra={sorted(set(row) - set(fields))} "
-                              f"missing={sorted(set(fields) - set(row))}", file=sys.stderr)
-                        bad_fields += 1
-                if n:
-                    digest.update(b"\n")
-                digest.update(
-                    json.dumps(row, sort_keys=True, separators=(",", ":")).encode("utf-8"))
-                n += 1
+        for where, line in _numbered_lines(files):
+            line = line.rstrip("\n")
+            if not line:
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError as exc:
+                print(f"FAIL: {where} is not valid JSON: {exc}", file=sys.stderr)
+                return 1
+            if list(row.keys()) != list(fields) and bad_fields < 3:
+                if sorted(row.keys()) != sorted(fields):
+                    print(f"FAIL: {where} field set differs from the manifest: "
+                          f"extra={sorted(set(row) - set(fields))} "
+                          f"missing={sorted(set(fields) - set(row))}", file=sys.stderr)
+                    bad_fields += 1
+            if n:
+                digest.update(b"\n")
+            digest.update(
+                json.dumps(row, sort_keys=True, separators=(",", ":")).encode("utf-8"))
+            n += 1
     except OSError as exc:
-        print(f"FAIL: cannot read {path}: {exc}", file=sys.stderr)
+        print(f"FAIL: cannot read the export: {exc}", file=sys.stderr)
         return 2
 
     if bad_fields:
@@ -112,7 +130,7 @@ def verify(path: Path) -> int:
         ok = False
 
     if ok:
-        print(f"OK: {path.name} -- {n} rows, {len(fields)} fields, "
+        print(f"OK: {path.name} -- {n} rows in {len(files)} file(s), {len(fields)} fields, "
               f"code_version={manifest.get('code_version')}, "
               f"schema_version={manifest.get('schema_version')}"
               + (f", rows_sha256 verified" if expected else ""))
@@ -122,7 +140,7 @@ def verify(path: Path) -> int:
 def main(argv: list[str]) -> int:
     if len(argv) != 2:
         print(__doc__.strip().splitlines()[0], file=sys.stderr)
-        print(f"usage: {Path(argv[0]).name} <export.jsonl|export.jsonl.gz>", file=sys.stderr)
+        print(f"usage: {Path(argv[0]).name} <YYYY-MM-DD.meta.json|export.jsonl|export.jsonl.gz>", file=sys.stderr)
         return 2
     return verify(Path(argv[1]))
 

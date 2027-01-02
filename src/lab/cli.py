@@ -351,6 +351,8 @@ def export(
     out: str = typer.Option(None, help="Output file; stdout when omitted."),
     paper: bool = typer.Option(
         False, "--paper", help="Full resolved-forecast replication dataset + manifest (Phase 15)."),
+    publish: bool = typer.Option(
+        False, "--publish", help="With --paper: write, commit and push today's dated snapshot."),
 ) -> None:
     """Emit latest forecast per (market, model) as JSONL -- the downstream integration point.
 
@@ -358,12 +360,27 @@ def export(
     forecast from every model, plus a `<out>.meta.json` manifest (code
     version hash, schema version, row count) so a reviewer can verify what
     they're re-analyzing. Requires --out (a manifest has nowhere sensible to
-    go on stdout)."""
+    go on stdout).
+
+    `--paper --publish` is the weekly job: today's dated parts + manifest under
+    docs/paper_exports/, committed and pushed."""
     from pathlib import Path
 
     from lab.store import db
 
     config = load_config()
+    if publish:
+        if not paper or out:
+            typer.secho("export --publish goes with --paper and without --out",
+                        fg=typer.colors.RED, err=True)
+            raise typer.Exit(code=2)
+        from lab.jobs import run_paper_export_job
+
+        result = run_paper_export_job(config)
+        typer.echo(json.dumps(result))
+        if "error" in result:
+            raise typer.Exit(code=1)
+        return
     conn = db.connect(config["storage"]["db_path"])
     try:
         if paper:
