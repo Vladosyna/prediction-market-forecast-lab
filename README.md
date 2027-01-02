@@ -261,7 +261,7 @@ Every phase in the engineering brief ([`CLAUDE.md`](CLAUDE.md)) is now implement
 | resolved forecasts in the public export of 2026-12-27 | 2.82 million |
 | analysis | once, as of 2027-01-31 00:00 UTC |
 
-**No skill claim has been made, and none is due yet.** The plan names three
+**No skill claim has been made, and none is due yet.** The plan tests two
 hypotheses:
 
 - **H1** — recalibrating Polymarket prices 30 or more days before the stated end
@@ -271,8 +271,11 @@ hypotheses:
   that effect (addendum 9.53).
 - **H2** — recalibration has skill, net of costs, on economics or weather
   markets. Decided over six model-venue-category cells, each tested at 0.05/6.
-- **H3** — Polymarket's price moves toward the other venue's view more often than
-  the reverse, and after it rather than together with it.
+
+A third, H3, asked whether the other venue's price leads Polymarket's. It was
+reclassified as exploratory in August 2026, because the matched pairs cover too
+few distinct events to decide it (addendum 9.24). It is still computed and
+reported, but no claim will rest on it.
 
 Beside them, one calibration slope per venue tests directly whether long-horizon
 prices are underconfident (addendum 9.53).
@@ -290,14 +293,14 @@ model is exactly right, simulations support H1 in about 4% of runs, so an
 interval that covers zero will be reported as a bound, not as evidence against
 the model. H2 has more room on Kalshi.
 
-**What went wrong on the way.** The plan carries **56 dated addenda**. Many record
+**What went wrong on the way.** The plan carries **57 dated addenda**. Many record
 defects found in operation, with the exclusion window or robustness check each
 one implies. The largest:
 
 - 21 Kalshi days are excluded, because only a handful of its markets were
   forecast on them (9.17, 9.26, 9.30);
 - on twelve days in November the nightly pass wrote nothing; M7 alone wrote a few
-  rows on three of them (9.48);
+  rows on three of them (9.48, 9.57);
 - the interval that decides every hypothesis was scaled wrongly (9.52).
 
 That record is the point: a live instrument accumulates defects, and a study that

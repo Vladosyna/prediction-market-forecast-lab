@@ -2351,3 +2351,44 @@ multiplied by G/(G − 1), where G is the number of event clusters.
 **What was seen before this was written.** No H1, H2 or slope statistic was computed for this addendum.
 The counts above use resolution times, not outcomes. The code for 9.52–9.55 is public since today on the
 branch `confirmatory` and has been run on simulated outcomes only.
+
+**Addendum 9.57 (2027-01-02).** Two corrections to 9.48. `m7_crossvenue` wrote forecasts on three of
+the twelve November days that 9.48 lists as having none, and some forecast passes of that period ran
+for days, not hours. No hypothesis, cell, rule or exclusion changes.
+
+**The days.** 9.48 says that no model wrote a forecast on 2026-11-06, 11-08, 11-09, 11-11, 11-12 and
+11-14..11-20. That holds for nine of the twelve. On the other three M7 wrote, and no other model did:
+135 forecasts on 11-06, 130 on 11-12 and 124 on 11-16. The rows, one per market, have been in the
+ledger and in the public commitments for those dates since November, and the three commitments verify
+against the database. They stay in every statistic. `m1_debiased` and `m1_hier@kalshi`, which decide H1
+and H2 (9.54), wrote nothing on any of the twelve days, as 9.48 says. H3, which rests on M7, has been
+exploratory since 9.24.
+
+**The length of the passes.** 9.48 says the forecast pass took 7–10 hours on some days. The ledger shows
+more. The base models stamp their rows with the moment their prices were frozen; M7 runs after them and
+stamps its rows with its own clock, so the distance between the two bounds how long the base step took.
+Six passes took more than a day:
+
+| Base forecasts stamped (UTC) | M7 step (UTC) | Hours |
+|---|---|---|
+| 11-05 13:29 | 11-06 18:51 | 29 |
+| 11-07 00:29 | 11-10 10:02 | 82 |
+| 11-10 14:29 | 11-12 18:28 | 52 |
+| 11-13 00:29 | 11-16 21:31 | 93 |
+| 11-25 00:10 | 11-26 01:15 | 25 |
+| 11-26 05:11 | 11-27 07:19 | 26 |
+
+The other passes that reached M7 between 2026-11-02 and 12-07 took 2 to 22 hours. Since 12-08 a pass
+takes about a quarter of an hour. Two things follow for the forecasts of the long passes.
+- They were written later than their time stamp, by up to the hours above. The recalibration models
+  compute from the frozen price alone, so nothing later entered them. Where a market had resolved before
+  its row was hashed, `committed_before_resolution` (9.55, 9.56) leaves the row out, because it goes by
+  the time of the commitment.
+- `m5_nowcast` fetches its weather and macro inputs when it reaches a market, so its forecasts in these
+  passes may use inputs newer than their time stamp. No check removes them. M5 decides no hypothesis and
+  is reported as INSUFFICIENT (9.54), and its figures will carry this note. `m3_evidence` drops articles
+  published after the stamp (9.38).
+
+**How it was found, and what was seen.** On 2027-01-02 the day counts of 9.48 were compared with the
+public commitments and did not match. Row counts, time stamps and hashes were read; no outcome and no
+skill estimate was.
