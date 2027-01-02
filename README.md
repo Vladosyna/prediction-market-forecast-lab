@@ -293,7 +293,7 @@ model is exactly right, simulations support H1 in about 4% of runs, so an
 interval that covers zero will be reported as a bound, not as evidence against
 the model. H2 has more room on Kalshi.
 
-**What went wrong on the way.** The plan carries **57 dated addenda**. Many record
+**What went wrong on the way.** The plan carries **58 dated addenda**. Many record
 defects found in operation, with the exclusion window or robustness check each
 one implies. The largest:
 

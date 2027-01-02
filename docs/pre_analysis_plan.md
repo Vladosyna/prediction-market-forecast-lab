@@ -2392,3 +2392,37 @@ takes about a quarter of an hour. Two things follow for the forecasts of the lon
 **How it was found, and what was seen.** On 2027-01-02 the day counts of 9.48 were compared with the
 public commitments and did not match. Row counts, time stamps and hashes were read; no outcome and no
 skill estimate was.
+
+**Addendum 9.58 (2027-01-02).** Kalshi's taker fee is charged on the first confirmatory day as well.
+This replaces the last assumption of 9.50. No hypothesis, cell, rule or exclusion changes.
+
+**What was wrong.** Kalshi's entry in `data/fee_schedule.yaml` began on 2026-07-07, the date printed on
+the schedule fetched on 2026-07-09, while the window opens on 2026-07-06. 9.50 recorded that the
+forecasts of that day are priced without a fee and left it so. They are 867 rows each of `m1_debiased`
+and `m1_hier@kalshi`, all in economics, and about 750 of each have a listed end date early enough to be
+scored at the analysis instant. A missing fee works in H2's favour, and the fee can be sourced.
+
+**The source.** Kalshi's previous schedule is marked "Last updated and effective: Feb 5, 2026" and was
+still posted on 2026-06-12
+(https://web.archive.org/web/20260612075630/https://kalshi.com/docs/kalshi-fee-schedule.pdf). Its
+general taker coefficient is 0.07, the same as in the July schedule. Whether another version was posted
+between 06-12 and 07-07 was not checked in the archive. Kalshi's public record of fee changes by series
+(`/series/fee_changes`) lists none in June or July for the series of these 867 markets, except
+`KXGDPYEAR`, which became free on 2026-07-28.
+
+**What changes.** Kalshi's entry now begins on 2026-02-05 at the same 0.07. `net_growth` of the two
+Kalshi economics cells of H2 (9.54) is charged on 2026-07-06 as on every other day. **This raises the
+cost and so works against H2.** The Brier statistics, H1 and the calibration slopes do not use the fee.
+The lab's code and the separate program of 9.56 read the same file.
+
+**What stays approximate.** The file has one rate per category, and Kalshi can free a single series. Among
+the series this lab files under economics or weather, that record and the venue's current series list
+show three: `KXGDPYEAR`, free since 2026-07-28, and `KXCITRINI` and `KXLAYOFFSYINFO`, free since
+2026-02-26. They are charged 0.07, which overstates their cost. Every market of the three has a listed
+end date after 2027-02-27, so under the censoring of 9.35 none of their forecasts is scored at the
+analysis instant.
+
+**Standing under this plan.** The rule of 9.41, touch plus the venue's fee, is unchanged. Rows of
+`eval_runs` written earlier keep their values, and the confirmatory analysis recomputes every value from
+the ledger. The correction rests on the venue's documents and on counts of forecasts. No outcome and no
+value of `net_growth` was looked at before or while making it.

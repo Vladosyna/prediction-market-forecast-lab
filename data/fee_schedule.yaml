@@ -68,7 +68,17 @@
 # The venue splits politics in two; this taxonomy does not, and 59 of 60 tracked
 # politics markets carry the elections rate, so `politics` takes 0.05.
 # Older entries stay: each forecast is priced at the rate in force on its day.
-version: 2
+#
+# Version 3 (2027-01-02, PAP 9.58): Kalshi's entry begins on 2026-02-05, not on
+# 2026-07-07, so 2026-07-06, the first confirmatory day, is charged as well. The
+# schedule before the July one is "Last updated and effective: Feb 5, 2026" and
+# was still posted on 2026-06-12:
+#   https://web.archive.org/web/20260612075630/https://kalshi.com/docs/kalshi-fee-schedule.pdf
+# Its general taker coefficient is the same 0.07. Kalshi's own record of fee
+# changes (/series/fee_changes) has none in June or July 2026 for a series this
+# lab files under economics or weather, except KXGDPYEAR, free from 2026-07-28.
+# This file has one rate per category, so that series is overcharged.
+version: 3
 schedule:
   - effective_from: "2026-07-10"
     venue: polymarket
@@ -158,7 +168,7 @@ schedule:
     venue: polymarket
     category: geopolitics
     taker_rate: 0.0
-  - effective_from: "2026-07-07"
+  - effective_from: "2026-02-05"
     venue: kalshi
     category: default
     taker_rate: 0.07
